@@ -37,6 +37,7 @@ public sealed unsafe partial class Plugin
         public readonly int Minimum = minimum;
         public readonly Dictionary<int, Condition> Conditions = new();
         public int? Progress, Quality;
+        public int LastStep;
     }
     private Trace? tracking, lastTrace;
     private uint CurrentRecipe => context.Selection?.Id ?? (uint)recipeId;
@@ -48,7 +49,12 @@ public sealed unsafe partial class Plugin
             showResult = false;
             tracking = new(id, r, s, minimum);
         }
-        if (tracking is { } t && t.Id == id && s.Step <= 256) t.Conditions[s.Step] = s.Condition;
+        if (tracking is { } t && t.Id == id)
+        {
+            // The final action consumes the last displayed step. Rerolls stay on that step.
+            t.LastStep = s.Step;
+            if (s.Step <= 256) t.Conditions[s.Step] = s.Condition;
+        }
     }
 
     private void FinishComparison(int? progress = null, int? quality = null)
@@ -205,7 +211,7 @@ public sealed unsafe partial class Plugin
     {
         if (!showResult || resultSnapshot is not { } summary) return;
         var viewport = ImGui.GetMainViewport().WorkSize;
-        float width = Math.Min(viewport.X * .97f, Unit * 23);
+        float width = Math.Min(viewport.X * .97f, Unit * 27);
         ImGui.SetNextWindowSizeConstraints(new(width, 0), new(width, viewport.Y * .95f));
         bool visible = ImGui.Begin("Raphael result###CraftPivotResult", ref showResult,
             ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoFocusOnAppearing);
@@ -219,9 +225,13 @@ public sealed unsafe partial class Plugin
             bool valid = replay.Error == null && replay.End.Q >= craft.Minimum;
             int cap = craft.Stats.Target;
             string Score(int q) => cap > 0 ? $"{q:N0} / {cap:N0}" : "Finished";
-            Pair("Your craft", craft.Quality == null ? "Unconfirmed" : finished ? Score(craft.Quality.Value) : "Failed",
+            static string Steps(int n) => n == 1 ? "1 step" : $"{n} steps";
+            string actual = craft.Quality == null ? $"Seen step {craft.LastStep}" : Steps(craft.LastStep);
+            string label = replay.Missing > 0 ? "Raphael (est.)" : "Raphael";
+            if (replay.Steps is int steps) label += $"   ·   {Steps(steps)}";
+            Pair($"Your craft   ·   {actual}", craft.Quality == null ? "Unconfirmed" : finished ? Score(craft.Quality.Value) : "Failed",
                 Ink, finished ? Good : Muted);
-            Pair(replay.Missing > 0 ? "Raphael (est.)" : "Raphael",
+            Pair(label,
                 replay.Error != null ? "Unavailable" : valid ? Score(replay.End.Q) : "Below minimum",
                 Ink, valid ? Gold : Muted);
             if (finished && valid && cap > 0)

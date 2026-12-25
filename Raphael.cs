@@ -19,7 +19,10 @@ static class Timing
 record MacroInput(uint Id, string Name, RecipeStats Stats, uint Table, int RecipeLevel, bool Expert,
     int Craftsmanship, int Control, int Initial);
 
-record MacroResult(State End, int Observed, int Missing, string? Error);
+record MacroResult(State End, int Observed, int Missing, string? Error)
+{
+    internal int? Steps => Error == null ? Observed + Missing : null;
+}
 
 record Raphael(MacroInput Input, Move[] Moves)
 {

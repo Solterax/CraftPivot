@@ -97,6 +97,9 @@ Check(result.Error == null && result.End.Q == 350 && result.End.P == 120 && resu
 Check(macro.Parts.Single().Contains("/ac \"Innovation\" <wait.2>"), "macro copy");
 Check((macro with { Moves = Enumerable.Repeat(Basic, 16).ToArray() }).Parts.Length == 2, "15 line split");
 Check(macro.Replay(recipe, new(1, 0, 0, 70, 0)).Error != null, "illegal replay");
+Check(result.Steps == 4, "include finishing step and estimated conditions");
+Check((macro with { Moves = [Basic, Basic] }).Replay(recipe, new(1, 0, 0, 70, 710)).Steps == 1, "stop counting at early finish");
+Check(macro.Replay(recipe, new(1, 0, 0, 70, 0)).Steps == null, "no completed count for failed replay");
 var stacks = new State(12, 0, 0, 40, 120, Normal, 10, Inn: 4);
 var low = Solver.Replay(recipe with { Target = 5000 }, stacks, [Blessing, Touch, Basic])!;
 Check(Solver.PreserveStacks(recipe with { Target = 5000 }, stacks, low)!.End.Q > low.End.Q, "hold for stronger finish");
