@@ -142,11 +142,13 @@ public sealed partial class Plugin
         var visible = true;
         var viewport = ImGui.GetMainViewport().WorkSize;
         float width = Math.Min(viewport.X * .97f, Unit * 29);
-        ImGui.SetNextWindowSizeConstraints(new Vector2(width, 0), new Vector2(width, viewport.Y * .95f));
+        float maxHeight = viewport.Y * .95f;
+        ImGui.SetNextWindowSize(new Vector2(width, Math.Min(maxHeight, Unit * 42)), ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowSizeConstraints(new Vector2(width, Math.Min(maxHeight, Unit * 24)), new Vector2(width, maxHeight));
         ImGui.SetNextWindowBgAlpha(1);
         if (nextCollapsed is bool collapse) { ImGui.SetNextWindowCollapsed(collapse, ImGuiCond.Always); nextCollapsed = null; }
         ImGui.PushStyleColor(ImGuiCol.Text, Colours[Tone.Heading]);
-        bool show = ImGui.Begin("Craft Pivot###Craft Pivot", ref visible, ImGuiWindowFlags.AlwaysAutoResize);
+        bool show = ImGui.Begin("Craft Pivot###Craft Pivot", ref visible, ImGuiWindowFlags.None);
         ImGui.PopStyleColor();
         try
         {
@@ -155,16 +157,21 @@ public sealed partial class Plugin
                 nextCollapsed = !ImGui.IsWindowCollapsed();
             if (!visible) { auto.Stop(); context.Dismissed = true; settings = false; return; }
             if (!show) return;
-            if (snapshot is { } x) Advice(x.R, x.S);
-            else if (context.Selection is { } preview)
+            // The action row stays anchored even when the solver has no result yet.
+            if (ImGui.BeginChild("##header", new Vector2(0, 7 * ImGui.GetTextLineHeightWithSpacing()), false))
             {
-                ImGui.TextColored(Gold, preview.Cosmic ? "Cosmic crafting log" : "Crafting log");
-                ImGui.TextWrapped(preview.Name);
-                Pair($"Difficulty   {preview.Difficulty:N0}", $"{preview.Durability} durability", Ink, Muted);
-                if (preview.Quality > 0) Pair($"Max quality   {preview.Quality:N0}", $"Target   {config.Target}%", Ink, Muted);
-                ImGui.TextDisabled("Start synthesis for live advice.");
+                if (snapshot is { } x) Advice(x.R, x.S);
+                else if (context.Selection is { } preview)
+                {
+                    ImGui.TextColored(Gold, preview.Cosmic ? "Cosmic crafting log" : "Crafting log");
+                    ImGui.TextWrapped(preview.Name);
+                    Pair($"Difficulty   {preview.Difficulty:N0}", $"{preview.Durability} durability", Ink, Muted);
+                    if (preview.Quality > 0) Pair($"Max quality   {preview.Quality:N0}", $"Target   {config.Target}%", Ink, Muted);
+                    ImGui.TextDisabled("Start synthesis for live advice.");
+                }
+                else ImGui.TextDisabled(context.Live ? "Waiting for craft data..." : "Select a recipe or start synthesis.");
             }
-            else ImGui.TextDisabled(context.Live ? "Waiting for craft data..." : "Select a recipe or start synthesis.");
+            ImGui.EndChild();
             Divider();
             if (auto.Continuous)
             {
@@ -174,7 +181,7 @@ public sealed partial class Plugin
             {
                 bool ready = !auto.Running && snapshot != null && pending is { IsCompletedSuccessfully: true, Result: not null };
                 ImGui.BeginDisabled(!ready);
-                if (Button("Use next step") && ready) UseNextStep(now);
+                if (Button(auto.Waiting ? "Confirming..." : "Use next step") && ready) UseNextStep(now);
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip("Use the displayed action once. Auto stays off.");
                 ImGui.SameLine();
                 if (Button("Start Auto") && !auto.Running && snapshot is { } input) auto.Start(input.S.Step, now);
@@ -187,23 +194,42 @@ public sealed partial class Plugin
             if (ToolIcon(false)) { if (showStats) showStats = false; else OpenStats(); }
             ImGui.SameLine();
             if (Button("Stats")) OpenStats(1);
-            if (auto.Running)
+            if (auto.Continuous)
             {
-                var status = auto.Continuous ? "Auto active" : auto.Waiting ? "Confirming step..." : VersionText;
+                var status = "Auto active";
                 Right(ImGui.CalcTextSize(status).X);
                 ImGui.AlignTextToFramePadding();
-                ImGui.TextColored(auto.Continuous ? Good : Muted, status);
+                ImGui.TextColored(Good, status);
             }
-            if (auto.Message.Length > 0 && context.Live) ImGui.TextWrapped(auto.Message);
-            if (settings) DrawSettings();
-            if (pending is { IsCompletedSuccessfully: true, Result: { } plan } && plan.Moves.Length > 1 && ImGui.TreeNode("Projected rotation"))
+            if (ImGui.BeginChild("##details", Vector2.Zero, false))
             {
-                ImGui.TextDisabled("Unknown steps assume Normal.");
-                if (ImGui.BeginChild("rotation", new Vector2(0, Math.Min(10, plan.Moves.Length) * ImGui.GetTextLineHeightWithSpacing()), false))
-                    for (int i = 0; i < plan.Moves.Length; i++) ImGui.TextUnformatted($"{i + 1,2}   {Solver.Name(plan.Moves[i])}");
-                ImGui.EndChild();
-                ImGui.TreePop();
+                if (settings) DrawSettings();
+                if (context.Live)
+                {
+                    if (ImGui.BeginChild("##forecast", new Vector2(0, 5 * ImGui.GetTextLineHeightWithSpacing()), false))
+                    {
+                        if (auto.Message.Length > 0) ImGui.TextWrapped(auto.Message);
+                        if (snapshot is { } craft) Forecast(craft.R, craft.S);
+                    }
+                    ImGui.EndChild();
+                    if (ImGui.TreeNode("Projected rotation"))
+                    {
+                        ImGui.TextDisabled("Unknown steps assume Normal.");
+                        if (ImGui.BeginChild("rotation", new Vector2(0, 6 * ImGui.GetTextLineHeightWithSpacing()), false))
+                        {
+                            if (pending is { IsCompletedSuccessfully: true, Result: { } plan })
+                            {
+                                for (int i = 0; i < plan.Moves.Length; i++) ImGui.TextUnformatted($"{i + 1,2}   {Solver.Name(plan.Moves[i])}");
+                            }
+                            else ImGui.TextDisabled(pending?.IsCompleted == true ? "No route available." : "Recalculating...");
+                        }
+                        ImGui.EndChild();
+                        ImGui.TreePop();
+                    }
+                }
+                RaphaelOverlay();
             }
+            ImGui.EndChild();
         }
         finally { ImGui.End(); }
     }
@@ -221,6 +247,27 @@ public sealed partial class Plugin
         if (config.Delineations) ImGui.TextColored(Colours[Tone.Streak], "Auto may spend up to 5 per craft.");
         ImGui.SetNextItemWidth(Unit * 11);
         edit |= ImGui.SliderInt("Quality target", ref config.Target, 0, 100, "%d%%", ImGuiSliderFlags.AlwaysClamp);
+        if (ImGui.Checkbox("Generate Raphael on recipe change", ref config.AutoRaphael))
+        {
+            requested = 0;
+            edit = true;
+        }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Runs the local raphael-cli.exe for each selected recipe. Never executes its actions.");
+        config.TimingMode = Math.Clamp(config.TimingMode, 0, Timing.Modes.Length - 1);
+        ImGui.SetNextItemWidth(Unit * 11);
+        if (ImGui.BeginCombo("Auto timing", Timing.Modes[config.TimingMode]))
+        {
+            for (int i = 0; i < Timing.Modes.Length; i++)
+                if (ImGui.Selectable(Timing.Modes[i], i == config.TimingMode)) { config.TimingMode = i; edit = true; }
+            ImGui.EndCombo();
+        }
+        if (config.TimingMode == 1)
+        {
+            ImGui.SetNextItemWidth(Unit * 11);
+            edit |= ImGui.SliderInt("Minimum interval", ref config.IntervalMs, 0, 10000, "%d ms", ImGuiSliderFlags.AlwaysClamp);
+        }
+        if (config.TimingMode == 2) ImGui.TextDisabled("2s for most buffs, 3s for other actions.");
+        if (config.TimingMode != 0) ImGui.TextDisabled("Longer waits can cost Miracle time.");
         if (mission.Miracle > 0 || mission.Steady > 0)
             ImGui.TextDisabled("Uses per craft   ·   0 disables");
         if (mission.Miracle > 0)
@@ -245,6 +292,13 @@ public sealed partial class Plugin
         Divider();
         Gauge("Progress", s.P, r.Goal);
         Gauge("Quality", s.Q, r.Target);
+    }
+
+    private void Forecast(RecipeStats r, State s)
+    {
+        if (currentOdds is { } odds) Pair("Next step", $"Good {odds[1]:P1}   ·   Excellent {odds[2]:P1}", Muted, Muted);
+        else ImGui.TextDisabled("Next step   ·   Recalculating...");
+        var plan = pending is { IsCompletedSuccessfully: true } ? pending.Result : null;
         if (plan != null)
         {
             var next = plan.Moves[0];
@@ -265,7 +319,7 @@ public sealed partial class Plugin
             }
             if (plan.Alternative != null) ImGui.TextWrapped(plan.Alternative);
         }
-        if (currentOdds is { } rates) Pair("Next step", $"Good {rates[1]:P1}   ·   Excellent {rates[2]:P1}", Muted, Muted);
+
         if (config.Delineations) Pair("Delineations", $"{s.Special.Stock} available", Ink, Muted);
         if (mission.Miracle > 0) Pair("Material Miracle", $"{s.Miracles} usable / {mission.Miracle} left   ·   {seconds}s", Ink, Muted);
         if (mission.Steady > 0) Pair("Stellar Steady Hand", $"{s.Charges} usable / {mission.Steady} left   ·   {s.Steady} steps", Ink, Muted);

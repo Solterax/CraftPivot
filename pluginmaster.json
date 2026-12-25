@@ -3,8 +3,8 @@
     "Author": "Solterax",
     "Name": "Craft Pivot",
     "InternalName": "CraftPivot",
-    "AssemblyVersion": "0.5.1.0",
-    "Description": "Open a normal or Cosmic recipe to preview it. Use next step executes one suggestion during synthesis. Compares touch combos with condition opportunities and lets you cap each Stellar action per craft. Use /craftpivot for settings and Appearance, /craftpivot stats for conditions and activity, or /craftpivot perf for performance. Specialist delineation spending is opt-in. Experimental estimates. Start Auto for one craft or follow suggestions manually. Use /craftpivot stop to stop.",
+    "AssemblyVersion": "0.6.0.0",
+    "Description": "Compare a local Raphael CLI macro in /craftpivot raphael and choose fastest, custom or macro timing. Open a normal or Cosmic recipe to preview it. Use next step executes one suggestion during synthesis. Compares touch combos with condition opportunities and lets you cap each Stellar action per craft. Use /craftpivot for settings and Appearance, /craftpivot stats for conditions and activity, or /craftpivot perf for performance. Specialist delineation spending is opt-in. Experimental estimates. Start Auto for one craft or follow suggestions manually. Use /craftpivot stop to stop.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/Solterax/CraftPivot",
     "Tags": [
@@ -19,9 +19,9 @@
     "LoadPriority": 0,
     "Punchline": "Recalculate crafting rotations after every step, including Cosmic Exploration.",
     "AcceptsFeedback": true,
-    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.5.1/CraftPivot-plugin.zip",
-    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.5.1/CraftPivot-plugin.zip",
-    "LastUpdate": "1798184921",
-    "Changelog": "Finish below the preferred quality target when necessary. Adds a progress-focused fallback and alternate ready finishing actions for Auto. Mandatory recipe quality still applies. Tested offline only."
+    "Changelog": "Stable overlay height and anchored action controls. Show a Raphael rotation in game for normal and Cosmic recipes, copy macro blocks and compare against recorded conditions. Requires a separate local raphael-cli.exe, detected alongside Craft Pivot or in Provenance. Optional automatic generation on recipe change. Fastest, custom and macro Auto timing. Compare holding Inner Quiet before spending Byregot's Blessing early. Tested offline only.",
+    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.6.0/CraftPivot-plugin.zip",
+    "LastUpdate": "1798185762",
+    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.6.0/CraftPivot-plugin.zip"
   }
 ]

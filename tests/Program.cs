@@ -2,6 +2,7 @@ using CraftPivot;
 using static CraftPivot.Move;
 using static CraftPivot.Condition;
 
+if (args.Length == 2 && args[0] == "codex") { Codex.Run(int.Parse(args[1])); return; }
 if (args.Length == 3) { ResinSimulation.Run(args); return; }
 var r = new RecipeStats(100, 100, 100, 120, 5000, 70, 710, false, true);
 int count = 0;
@@ -82,6 +83,24 @@ Check(!gate.Ready(burst with { Step = 14 }, 50) && !gate.Running, "stop on unexp
 gate.Start(12, 0);
 gate.Stop();
 Check(!gate.Ready(burst, 100), "manual stop");
+gate.Start(12, 0);
+gate.Sent(Innovation, 100, delay: Timing.Delay(Innovation, 2, 0));
+Check(!gate.Ready(burst with { Step = 13 }, 200) && !gate.Ready(burst with { Step = 13 }, 2099) && gate.Ready(burst with { Step = 13 }, 2100), "macro waits after send");
+Check(Timing.Delay(Blessing, 2, 0) == 3000 && Timing.Delay(Touch, 1, 3456) == 3456 && Timing.Delay(Touch, 0, 5000) == 0, "timing presets");
+gate.Sent(Touch, 2200, delay: 10000);
+Check(!gate.Ready(burst with { Step = 14 }, 2400) && gate.Ready(burst with { Step = 14 }, 12201), "long custom interval");
+Check(Raphael.Parse("\"[WasteNot2, MasterMend, ByregotsBlessing]\"").SequenceEqual(new[] { WasteII, Mend, Blessing }), "CLI aliases");
+var recipe = new RecipeStats(100, 100, 100, 120, 350, 70, 710, true, true);
+var macro = new Raphael(new(3, "Test", recipe, 770, 100, false, 5900, 5500, 0), [Reflect, Innovation, Touch, Basic]);
+var result = macro.Replay(recipe, new(1, 0, 0, 70, 710), new() { [1] = Good, [2] = Primed, [3] = Sturdy });
+Check(result.Error == null && result.End.Q == 350 && result.End.P == 120 && result.End.D == 45 && result.End.Inn == 4 && result.Missing == 1, "replay after cap and missing steps");
+Check(macro.Parts.Single().Contains("/ac \"Innovation\" <wait.2>"), "macro copy");
+Check((macro with { Moves = Enumerable.Repeat(Basic, 16).ToArray() }).Parts.Length == 2, "15 line split");
+Check(macro.Replay(recipe, new(1, 0, 0, 70, 0)).Error != null, "illegal replay");
+var stacks = new State(12, 0, 0, 40, 120, Normal, 10, Inn: 4);
+var low = Solver.Replay(recipe with { Target = 5000 }, stacks, [Blessing, Touch, Basic])!;
+Check(Solver.PreserveStacks(recipe with { Target = 5000 }, stacks, low)!.End.Q > low.End.Q, "hold for stronger finish");
+Check(Solver.PreserveStacks(recipe, stacks, low) == low, "use Blessing when it caps");
 ConditionChecks.Run(Check);
 ActivityChecks.Run(Check);
 ContextChecks.Run(Check);

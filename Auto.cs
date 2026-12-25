@@ -136,7 +136,7 @@ public sealed unsafe partial class Plugin
         }
         if (Read() != snapshot || !auto.Running || am->GetActionStatus(type, id) != 0) return;
         if (move == Move.Miracle && mission.Miracle == 0 || move == Move.Steady && mission.Steady == 0) return;
-        auto.Sent(move, now, x.S.Special.Stock);
+        auto.Sent(move, now, x.S.Special.Stock, Timing.Delay(move, config.TimingMode, config.IntervalMs));
         if (!am->UseAction(type, id)) auto.Stop("Auto stopped. Game rejected the action.");
     }
 }

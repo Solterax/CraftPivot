@@ -11,6 +11,20 @@ A live crafting advisor for Dalamud API 15. Install Craft Pivot from [Solterax's
 - The solver tries lower Steady Hand budgets first. It saves charges when it can already meet the target. In the general solver, Miracle is a timed opportunity, recommended on a Normal step after the opener with at least five projected actions left, below target and outside a combo, Great Strides or Muscle Memory. Recheck after using it.
 - Centered can show a separate optional gamble with quality estimates for both outcomes. The main plan only uses uncertain actions under Stellar Steady Hand.
 
+## Raphael and Auto timing
+
+Select any normal or Cosmic recipe with its crafting job equipped. Click **Generate Raphael macro**, or enable **Generate Raphael on recipe change** in settings. Generation uses the local [Raphael CLI](https://github.com/KonaeAkira/raphael-rs) with current stats, maximum quality and ordinary actions. Craft Pivot looks for `raphael-cli.exe` beside its DLL and then in installed Provenance versions under XIVLauncher. The executable is separate. Tested with CLI 0.2.2.
+
+Open **Raphael** or `/craftpivot raphael` to set starting quality before generation (default zero), see the Normal forecast and copy English macro blocks of up to 15 lines. The overlay highlights the corresponding step of the fixed rotation. Auto and **Use next step** continue to use Craft Pivot's live plan. Regenerate after changing gear or buffs.
+
+Start synthesis once the rotation is ready. The comparison replays the fixed actions with actual initial quality, resources and the last condition seen at each step from step one. Rerolls and timed effects may have produced different conditions in a real macro run. Missing steps assume Normal or a forced transition and are labelled. A craft closed without a terminal snapshot remains unconfirmed. The comparison is kept in memory for the matching recipe until replaced.
+
+Auto timing defaults to **Fastest**. **Custom interval** sets a minimum of 0 to 10,000 ms between sends. **Macro timing** follows Raphael waits of two seconds for most buffs and three seconds otherwise. Game locks and confirmation always apply. Extra time may reduce Material Miracle coverage. Single clicks are unaffected.
+
+When Byregot's Blessing would consume Inner Quiet before further touches, the solver also checks a finishing route that holds it. It keeps the stacks when that route projects at least as much capped quality without spending extra Stellar charges. An immediate cap can still take priority.
+
+Run `dotnet run -c Release --project tests -- codex 1000` with the CLI installed to compare Courtly Lover's Codex on matched rolls from zero quality. The level 100 Alchemist uses 5,933 craftsmanship, 5,585 control, 776 CP and enhanced Good. The model uses 25% Good and 4% Excellent from Normal and no specialist actions. The seeded rolls extend to the longer rotation.
+
 ## Overlay and appearance
 
 Use the gear for settings, the clock for conditions and **Stats** for activity. Right-click the title bar to collapse or restore the overlay. Collapsing keeps Auto running. Closing the overlay stops Auto and hides it for the current craft. Use `/craftpivot` to reopen.

@@ -16,6 +16,9 @@ namespace CraftPivot;
 public class Config : IPluginConfiguration
 {
     public int Version { get; set; } = 1;
+    public bool AutoRaphael;
+    public int TimingMode;
+    public int IntervalMs = 2500;
     public int Target = 100;
     public int Miracle = 1;
     public int Steady = 1;
@@ -62,7 +65,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         book = new(config.History);
         savedTheme = new(config.ThemeColours);
         activity = new(pi.GetPluginConfigDirectory());
-        commands.AddHandler("/craftpivot", new CommandInfo((_, args) => { if (args.Trim().Equals("stop", StringComparison.OrdinalIgnoreCase)) auto.Stop(); else if (args.Trim().Equals("stats", StringComparison.OrdinalIgnoreCase)) OpenStats(); else if (args.Trim().Equals("perf", StringComparison.OrdinalIgnoreCase)) OpenStats(3); else if (settings) settings = false; else Open(); }) { HelpMessage = "Settings and advice. Use /craftpivot stats for condition rates or /craftpivot stop to cancel Auto." });
+        commands.AddHandler("/craftpivot", new CommandInfo((_, args) => { if (args.Trim().Equals("stop", StringComparison.OrdinalIgnoreCase)) auto.Stop(); else if (args.Trim().Equals("stats", StringComparison.OrdinalIgnoreCase)) OpenStats(); else if (args.Trim().Equals("perf", StringComparison.OrdinalIgnoreCase)) OpenStats(3); else if (args.Trim().Equals("raphael", StringComparison.OrdinalIgnoreCase)) OpenStats(4); else if (settings) settings = false; else Open(); }) { HelpMessage = "Settings and advice. Use /craftpivot stats for condition rates or /craftpivot stop to cancel Auto." });
         pi.UiBuilder.OpenConfigUi += Open;
         pi.UiBuilder.OpenMainUi += Open;
         pi.UiBuilder.Draw += Draw;
@@ -74,6 +77,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         pi.UiBuilder.OpenConfigUi -= Open;
         pi.UiBuilder.OpenMainUi -= Open;
         commands.RemoveHandler("/craftpivot");
+        generationCancel?.Cancel();
+        generationCancel?.Dispose();
         activity.Dispose();
         if (activity.Error != null) log.Warning($"Activity save failed. {activity.Error}");
         SaveHistory();
@@ -117,6 +122,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                 transitioning = true;
                 return null;
             }
+            FinishComparison();
             book.End();
             live = null;
             SaveHistory();
@@ -139,6 +145,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         if (recipeId != id || step < lastStep)
         {
             auto.Stop();
+            FinishComparison();
             book.End();
             live = null;
             previous = null;
@@ -156,20 +163,15 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         requiredQuality = (int)recipe.RequiredQuality;
         if (goal <= v[5].Int || v[7].Int <= 0)
         {
+            FinishComparison(v[5].Int, v[9].Int);
             bool qualityApplies = recipe.CanHq || recipe.ItemResult.Value.AlwaysCollectable || recipe.Number == 0 || requiredQuality > 0;
             activity.Finish((int)id, v[5].Int >= goal && v[9].Int >= requiredQuality, v[9].Int, qualityApplies ? quality : 0);
             return null;
         }
         int target = Math.Max((int)recipe.RequiredQuality, quality * config.Target / 100);
         if (!recipe.CanHq && !recipe.ItemResult.Value.AlwaysCollectable && recipe.Number != 0) target = (int)recipe.RequiredQuality;
-        int Base(int stat, int div, int add, int mod) => (int)((stat * 10.0 / div + add) * (level <= table.ClassJobLevel ? mod / 100.0 : 1));
         var inv = InventoryManager.Instance();
-        var tool = inv == null ? null : inv->GetInventorySlot(InventoryType.EquippedItems, 0);
-        bool enhanced = tool != null && data.GetExcelSheet<Item>().TryGetRow(tool->ItemId, out var item) &&
-            item.LevelEquip is 90 or 100 && item.Rarity >= 4;
-        var r = new RecipeStats(level, Base(ps->Attributes[70], table.ProgressDivider, 2, table.ProgressModifier),
-            Base(ps->Attributes[71], table.QualityDivider, 35, table.QualityModifier), goal, target, durability,
-            (int)player.MaxCp, enhanced, QuestManager.IsQuestComplete(Quests[job - 8]), level >= table.ClassJobLevel + 10 && !recipe.IsExpert && recipe.Number != 0);
+        var r = Stats(recipe, table, level, job, ps, inv, (int)player.MaxCp, goal, target, durability);
         if (r.BaseP <= 0 || r.BaseQ <= 0) return null;
         var s = new State(step, v[5].Int, v[9].Int, v[7].Int, (int)player.CurrentCp, (Condition)v[12].Int);
         seconds = 0;
@@ -202,6 +204,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         s.Special = Availability(job, level, inv, am, s);
         live ??= book.Find((int)id, recipe.ItemResult.Value.Name.ToString(), table.ConditionsFlag, recipe.IsExpert, level >= 63);
         activity.Observe((int)id, step, v[1].Type == FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.Bool && v[1].Byte == 1, auto.Continuous, Environment.TickCount64, s.Special.Stock, miracles.Used, steady.Used);
+        TrackComparison(id, r with { Target = quality }, s, requiredQuality);
         return (r, s);
     }
 
@@ -213,6 +216,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
             nextRead = now + (auto.Running ? 40 : 100);
             try
             {
+                PollGeneration();
                 activity.Tick(now);
                 if (pending is { IsCompletedSuccessfully: true } && measurement is { } done)
                 {
@@ -220,6 +224,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                     measurement = null;
                 }
                 var current = Read();
+                AutoGenerate(now);
                 if (current != snapshot)
                 {
                     if (pending is { IsCompletedSuccessfully: true, Result: { } old } && snapshot is { } prior)
@@ -254,6 +259,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                         long before = GC.GetAllocatedBytesForCurrentThread();
                         var plan = (resin ? Resin.Project(input.R, input.S, token, odds) : null) ?? Solver.Solve(input.R, input.S, token, tail);
                         plan = Lookahead.Choose(input.R, input.S, plan, odds, required);
+                        plan = Solver.PreserveStacks(input.R, input.S, plan, token);
                         var result = Specialist.Improve(input.R, input.S, plan, rerollOdds, required);
                         result = Completion.Ensure(input.R, input.S, result, required, token);
                         measure.Us = (long)System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMicroseconds;

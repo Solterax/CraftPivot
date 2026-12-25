@@ -12,10 +12,11 @@ sealed class AutoGate
     private int step;
     private Move sent;
     private int stock;
-    private long deadline;
+    private long deadline, notBefore;
 
     public void Start(int current, long now, bool single = false)
     {
+        notBefore = now;
         Running = true;
         Single = single;
         step = current;
@@ -30,8 +31,9 @@ sealed class AutoGate
         Message = reason;
     }
 
-    public void Sent(Move action, long now, int inventory = 0)
+    public void Sent(Move action, long now, int inventory = 0, int delay = 0)
     {
+        notBefore = now + (Single ? 0 : delay);
         stock = inventory;
         sent = action;
         deadline = now + 8000;
@@ -59,9 +61,9 @@ sealed class AutoGate
             }
             sent = Move.None;
             if (Single) { Stop(); return false; }
-            deadline = now + 10000;
+            deadline = Math.Max(now, notBefore) + 10000;
         }
         if (s.Step != step) { Stop("Auto stopped. Unexpected step change."); return false; }
-        return true;
+        return now >= notBefore;
     }
 }

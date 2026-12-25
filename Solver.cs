@@ -34,7 +34,7 @@ static class Solver
         new(Move.QuickInnovation,"Quick Innovation",96,0)
     ];
     public static string Name(Move m) => Skills[(int)m - 1].Name;
-    public static bool Advance(RecipeStats r, State s, Skill a, out State n)
+    public static bool Advance(RecipeStats r, State s, Skill a, out State n, bool replay = false)
     {
         n = s;
         var m = a.Id;
@@ -50,10 +50,11 @@ static class Solver
             Move.Prudent or Move.PrudentSynth => s.Waste > 0,
             Move.Hasty or Move.Rapid => s.Steady == 0,
             Move.Daring => !s.Expedience || s.Steady == 0,
-            Move.Manipulation => !r.Manip || s.Manip > 1,
+            Move.Manipulation => !r.Manip || !replay && s.Manip > 1,
             Move.Perfection => !s.CanFree || s.Free,
             Move.Steady => s.Steady > 0 || s.Charges == 0,
             Move.Miracle or Move.CarefulObservation or Move.HeartAndSoul or Move.QuickInnovation => true, // Timed, handled by the live policy.
+            _ when replay => false,
             Move.Mend or Move.FullMend => s.D >= r.Durability,
             Move.Waste or Move.WasteII => s.Waste > 1,
             Move.Innovation => s.Inn > 1 || s.Q >= r.Target,
@@ -83,7 +84,7 @@ static class Solver
             _ => a.Progress
         };
         int q = m == Move.Blessing ? 100 + s.IQ * 20 : a.Quality;
-        if (q > 0 && s.Q >= r.Target && p == 0) return false;
+        if (!replay && q > 0 && s.Q >= r.Target && p == 0) return false;
         int bonus = c == Condition.Primed ? 2 : 0;
         int Tick(int t) => Math.Max(0, t - 1);
         n.P += (int)((long)r.BaseP * p * (2 + (s.Ven > 0 ? 1 : 0) + (s.MM > 0 ? 2 : 0)) * (c == Condition.Malleable ? 3 : 2) / 400);
@@ -203,7 +204,16 @@ static class Solver
         return route != null && route.End.Q >= minimum ? route : null;
     }
 
-    private static Plan? Search(RecipeStats r, State start, CancellationToken token, bool rescue = false)
+    internal static Plan? PreserveStacks(RecipeStats r, State s, Plan? plan, CancellationToken token = default)
+    {
+        if (plan == null || plan.Moves.Length < 2 || plan.Moves[0] != Move.Blessing ||
+            !plan.Moves.Skip(1).Any(a => Skills[(int)a - 1].Quality > 0) ||
+            !Advance(r, s, Skills[(int)Move.Blessing - 1], out var next) || next.Q >= r.Target) return plan;
+        var alt = Search(r, s, token, hold: true);
+        return alt != null && alt.End.Q >= Math.Min(r.Target, plan.End.Q) && alt.End.Charges >= plan.End.Charges ? alt : plan;
+    }
+
+    private static Plan? Search(RecipeStats r, State start, CancellationToken token, bool rescue = false, bool hold = false)
     {
         List<Node> frontier = [new(start, null, Move.None, 0)];
         var bands = Enumerable.Range(0, 30).Select(_ => new PriorityQueue<Node, double>()).ToArray();
@@ -216,6 +226,7 @@ static class Solver
             foreach (var parent in frontier)
                 foreach (var a in Skills)
                 {
+                    if (hold && depth == 1 && a.Id == Move.Blessing) continue;
                     if (rescue && parent.S.Q >= r.Target && (a.Quality > 0 || a.Id is Move.Innovation or Move.Strides or Move.Eye)) continue;
                     if (!Advance(r, parent.S, a, out var s)) continue;
                     if (s.P >= r.Goal)

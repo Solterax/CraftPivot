@@ -1,0 +1,237 @@
+using Dalamud.Bindings.ImGui;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using Lumina.Excel.Sheets;
+using System.Numerics;
+
+namespace CraftPivot;
+
+public sealed unsafe partial class Plugin
+{
+    private RecipeStats Stats(Recipe recipe, RecipeLevelTable table, int level, uint job, PlayerState* ps,
+        InventoryManager* inv, int maxCp, int goal, int target, int durability)
+    {
+        int Base(int stat, int div, int add, int mod) => (int)((stat * 10.0 / div + add) * (level <= table.ClassJobLevel ? mod / 100.0 : 1));
+
+        var tool = inv == null ? null : inv->GetInventorySlot(InventoryType.EquippedItems, 0);
+        bool enhanced = tool != null && data.GetExcelSheet<Item>().TryGetRow(tool->ItemId, out var item) &&
+            item.LevelEquip is 90 or 100 && item.Rarity >= 4;
+        return new RecipeStats(level, Base(ps->Attributes[70], table.ProgressDivider, 2, table.ProgressModifier),
+            Base(ps->Attributes[71], table.QualityDivider, 35, table.QualityModifier), goal, target, durability,
+            maxCp, enhanced, QuestManager.IsQuestComplete(Quests[job - 8]), level >= table.ClassJobLevel + 10 && !recipe.IsExpert && recipe.Number != 0);
+    }
+
+    private Task<Raphael>? generation;
+    private CancellationTokenSource? generationCancel;
+    private string? generationError, generatingName;
+    private Raphael? macro;
+    private MacroResult? baseline;
+    private int startingQuality, scrollStep;
+    private uint editRecipe;
+    private bool expandRotation;
+    private sealed class Trace(uint id, RecipeStats stats, State initial, int minimum)
+    {
+        public readonly uint Id = id;
+        public readonly RecipeStats Stats = stats;
+        public readonly State Start = initial;
+        public readonly int Minimum = minimum;
+        public readonly Dictionary<int, Condition> Conditions = new();
+        public int? Progress, Quality;
+    }
+    private Trace? tracking, lastTrace;
+    private uint CurrentRecipe => context.Selection?.Id ?? (uint)recipeId;
+
+    private void TrackComparison(uint id, RecipeStats r, State s, int minimum)
+    {
+        if (s.Step == 1) tracking ??= new(id, r, s, minimum);
+        if (tracking is { } t && t.Id == id && s.Step <= 256) t.Conditions[s.Step] = s.Condition;
+    }
+
+    private void FinishComparison(int? progress = null, int? quality = null)
+    {
+        if (tracking is not { } t) return;
+        tracking = null;
+        if (t.Id != macro?.Input.Id && generation == null) return;
+        t.Progress = progress;
+        t.Quality = quality;
+        lastTrace = t;
+        if (t.Id == macro?.Input.Id) OpenStats(4);
+    }
+
+    private uint requested, candidate;
+    private long generateAfter;
+
+    private void AutoGenerate(long now)
+    {
+        if (!config.AutoRaphael) return;
+        uint id = CurrentRecipe;
+        if (id == 0) return;
+        if (candidate != id)
+        {
+            candidate = id;
+            generateAfter = now + 800;
+        }
+        if (now < generateAfter || requested == id || macro?.Input.Id == id) return;
+        if (generation != null) { generationCancel?.Cancel(); return; }
+        BeginGeneration();
+    }
+
+    private void BeginGeneration()
+    {
+        requested = CurrentRecipe;
+        if (editRecipe != requested) { editRecipe = requested; startingQuality = 0; }
+        generationError = null;
+        try
+        {
+            var player = objects.LocalPlayer;
+            var ps = PlayerState.Instance();
+            uint job = player?.ClassJob.RowId ?? 0;
+            uint id = CurrentRecipe;
+            if (player == null || ps == null || job is < 8 or > 15 ||
+                !data.GetExcelSheet<Recipe>().TryGetRow(id, out var recipe) || recipe.CraftType.RowId + 8 != job)
+                throw new InvalidOperationException("Equip the crafting job for this recipe first.");
+            var table = recipe.RecipeLevelTable.Value;
+            int level = player.Level;
+            if (recipe.Number == 0 && level < 100) table = data.GetExcelSheet<RecipeLevelTable>().First(t => t.ClassJobLevel == level);
+            int goal = table.Difficulty * recipe.DifficultyFactor / 100;
+            int quality = (int)((long)table.Quality * recipe.QualityFactor / 100);
+            int durability = recipe.RecipeLevelTable.Value.Durability * recipe.DurabilityFactor / 100;
+            if (goal <= 0 || durability <= 0 || table.ProgressDivider == 0 || table.QualityDivider == 0)
+                throw new InvalidOperationException("Recipe stats unavailable.");
+            var r = Stats(recipe, table, level, job, ps, InventoryManager.Instance(), (int)player.MaxCp, goal, quality, durability);
+            int initial = tracking?.Start.Q ?? Math.Clamp(startingQuality, 0, quality);
+            string name = recipe.ItemResult.Value.Name.ToString();
+            MacroInput input = new(id, name, r, table.RowId, table.ClassJobLevel, recipe.IsExpert, ps->Attributes[70], ps->Attributes[71], initial);
+            var directory = pi.AssemblyLocation.DirectoryName!;
+            generationCancel = new();
+            var token = generationCancel.Token;
+            generatingName = name;
+            lastTrace = null;
+            macro = null;
+            generation = Task.Run(() => Raphael.Generate(Raphael.Locate(directory), input, token), token);
+        }
+        catch (Exception e) { generationError = e.Message; }
+    }
+
+    private void PollGeneration()
+    {
+        if (generation is not { IsCompleted: true } done) return;
+        generation = null;
+        generationCancel?.Dispose();
+        generationCancel = null;
+        if (done.IsCanceled) { generationError = "Generation cancelled or timed out."; return; }
+        if (done.Exception is { } error) { generationError = error.GetBaseException().Message; return; }
+        macro = done.Result;
+        var r = macro.Input.Stats;
+        baseline = macro.Replay(r, new(1, 0, macro.Input.Initial, r.Durability, r.MaxCp, CanFree: r.Level >= 100));
+        expandRotation = true;
+        scrollStep = 0;
+        if (lastTrace?.Id == macro.Input.Id) OpenStats(4);
+    }
+
+    private void GenerateControls(bool detailed)
+    {
+        if (generation != null)
+        {
+            ImGui.TextWrapped($"Solving {generatingName}...");
+            if (Button("Cancel solve", true)) generationCancel?.Cancel();
+            return;
+        }
+        if (CurrentRecipe != 0)
+        {
+            if (editRecipe != CurrentRecipe) { editRecipe = CurrentRecipe; startingQuality = 0; }
+            if (detailed && context.Selection is { } preview)
+            {
+                ImGui.SetNextItemWidth(Unit * 11);
+                ImGui.SliderInt("Starting quality", ref startingQuality, 0, Math.Max(0, preview.Quality), "%d", ImGuiSliderFlags.AlwaysClamp);
+            }
+            if (Button(CurrentRecipe == macro?.Input.Id ? "Regenerate macro" : "Generate Raphael macro", true)) BeginGeneration();
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Uses local raphael-cli.exe and current stats. The macro is for comparison only.");
+        }
+        if (generationError != null) ImGui.TextWrapped(generationError);
+    }
+
+    private void RaphaelOverlay()
+    {
+        if (CurrentRecipe == 0 && macro == null && generation == null) return;
+        Divider();
+        GenerateControls(false);
+        if (CurrentRecipe != 0 && generation == null && generationError == null) ImGui.SameLine();
+        if (Button("Raphael", true)) OpenStats(4);
+        if (macro is not { } m) return;
+        if (expandRotation) { ImGui.SetNextItemOpen(true); expandRotation = false; }
+        if (!ImGui.TreeNode("Raphael rotation")) return;
+        ImGui.TextWrapped(m.Input.Name);
+        Rotation(m, false);
+        ImGui.TreePop();
+    }
+
+    private void Rotation(Raphael m, bool detailed)
+    {
+        bool match = m.Input.Id == CurrentRecipe;
+        int step = match ? snapshot?.S.Step ?? 0 : 0;
+        if (!match && CurrentRecipe != 0) ImGui.TextColored(Bad, "Different recipe");
+        var trace = tracking?.Id == m.Input.Id ? tracking : lastTrace?.Id == m.Input.Id ? lastTrace : null;
+        if (ImGui.BeginChild("##RaphaelMoves", new Vector2(0, Math.Min(detailed ? 12 : 6, m.Moves.Length) * ImGui.GetTextLineHeightWithSpacing()), false))
+        {
+            for (int i = 0; i < m.Moves.Length; i++)
+            {
+                var move = m.Moves[i];
+                bool current = i + 1 == step;
+                string c = trace != null && trace.Conditions.TryGetValue(i + 1, out var condition) ? condition.ToString() : "";
+                Pair($"{i + 1,2}   {Solver.Name(move)}", detailed ? $"{c}   {Timing.Seconds(move)}s" : c, current ? Gold : Ink, current ? Gold : Muted);
+                if (current && !detailed && scrollStep != step) ImGui.SetScrollHereY(.35f);
+            }
+            if (!detailed) scrollStep = step;
+        }
+        ImGui.EndChild();
+    }
+
+    private void ComparisonView()
+    {
+        GenerateControls(true);
+        ImGui.TextWrapped("Fixed rotation using equipped stats, without duty or specialist actions.");
+        if (macro is not { } m || baseline == null)
+        {
+            ImGui.TextWrapped("Select a recipe and generate before synthesis. Craft Pivot still chooses your live actions.");
+            return;
+        }
+        Divider();
+        var input = m.Input;
+        ImGui.TextWrapped(input.Name);
+        Pair($"{input.Craftsmanship} craftsmanship   {input.Control} control   {input.Stats.MaxCp} CP", $"{m.Moves.Length} steps   {m.Moves.Sum(Timing.Seconds)}s", Ink, Muted);
+        if (baseline.Error != null) ImGui.TextWrapped(baseline.Error);
+        else Pair($"Normal conditions   ·   Start {input.Initial:N0}", $"{baseline.End.Q:N0} / {input.Stats.Target:N0}", Ink, Gold);
+        if (tracking?.Id == input.Id) ImGui.TextColored(Good, "Recording conditions by step");
+        else if (lastTrace is { } t && t.Id == input.Id)
+        {
+            Divider();
+            var result = m.Replay(t.Stats, t.Start, t.Conditions);
+            int cap = t.Stats.Target;
+            bool success = t.Progress >= t.Stats.Goal && t.Quality >= t.Minimum;
+            if (input.Initial != t.Start.Q || input.Stats != t.Stats) ImGui.TextWrapped($"Replay uses live starting stats and {t.Start.Q:N0} initial quality.");
+            Pair("Actual craft", t.Quality == null ? "Unconfirmed" : $"{(success ? "Finished" : "Failed")}   {t.Quality:N0} / {cap:N0}", Ink, success ? Good : Muted);
+            if (result.Error != null) ImGui.TextWrapped(result.Error);
+            else
+            {
+                bool complete = result.End.Q >= t.Minimum;
+                Pair("Raphael replay", $"{(complete ? "Finished" : "Below minimum")}   {result.End.Q:N0} / {cap:N0}", Ink, complete ? Gold : Bad);
+                if (success && complete)
+                {
+                    int diff = t.Quality!.Value - result.End.Q;
+                    Pair("Actual minus Raphael", $"{diff:+#,0;-#,0;0} quality", Ink, diff < 0 ? Bad : Good);
+                }
+                Pair("Recorded conditions", $"{result.Observed} of {result.Observed + result.Missing}", Ink, Muted);
+                if (result.Missing > 0) ImGui.TextWrapped("Estimate. Missing steps use Normal or the forced next condition.");
+            }
+        }
+        ImGui.TextWrapped("Each step uses its last observed condition, including rerolls. Different actions or timing can change the rolls.");
+        Rotation(m, true);
+        var parts = m.Parts;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            if (i % 3 != 0) ImGui.SameLine();
+            if (Button($"Copy macro {i + 1}")) ImGui.SetClipboardText(parts[i]);
+        }
+    }
+}
