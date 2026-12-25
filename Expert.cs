@@ -87,16 +87,129 @@ static class Expert
         return null;
     }
 
+    // Crumbling Aqueduct Resin. Keep specialist actions for the classic finish.
+    // None hands the current decision back to the full planner.
+    private static Move AqueductSetup(RecipeStats r, State s, int minimum, double[] odds, int waits)
+    {
+        if (s.Heart || s.GS > 0 || s.Step >= 84 || s.Q >= minimum) return None;
+        if (s.Step == 1) return Reflect;
+        int left = r.Goal - s.P;
+        bool progress = left > r.BaseP * 180 / 100;
+        bool urgent = progress && (s.Cp <= 180 || minimum - s.Q < 25 * r.BaseQ);
+        if (s.Cp < 86 || !urgent && (s.Cp < 148 || minimum - s.Q <= 23 * r.BaseQ)) return None;
+
+        var c = s.Condition;
+        bool sturdy = c is Sturdy or Robust;
+        int cost = s.Free ? 0 : sturdy ? 5 : 10;
+        if (s.Waste > 0) cost = (cost + 1) / 2;
+        bool canTouch = s.D > cost;
+        bool boosted = s.Inn > 0;
+        bool seekPliant = waits < 4 && odds[(int)Pliant] >= .10 && s.Cp > 155;
+
+        if (c == Pliant)
+        {
+            int room = r.Durability - s.D - (s.Manip > 0 ? 5 : 0);
+            if (room >= 45) return FullMend;
+            if (s.Manip == 0 && r.Manip && s.D <= r.Durability - 10) return Manipulation;
+            if (room >= 30) return Mend;
+            if (s.Manip == 1 && r.Manip && room >= 15) return Manipulation;
+        }
+
+        if (c is Good or Excellent)
+            return canTouch && (boosted || s.IQ < 8 || c == Excellent || s.Cp > r.MaxCp - 20) ? Precise : Tricks;
+
+        if (!canTouch)
+        {
+            if (s.Manip > 0)
+            {
+                if (!boosted && s.D + 5 > cost) return Innovation;
+                if (s.IQ == 10 && boosted && s.Cp >= 195) return Finesse;
+                if (waits < 4) return Observe;
+            }
+            if (s.CanFree && boosted && s.D >= 5) return Perfection;
+            if (seekPliant) return Observe;
+            if (s.Cp >= 200 && s.D <= 15) return FullMend;
+            return None;
+        }
+
+        if (s.Free) return boosted ? Prep : Innovation;
+        if (urgent && (c == Centered || sturdy || c == Malleable || !boosted)) return Rapid;
+        if (progress && (c == Malleable || s.Ven > 0) && !s.Expedience) return Rapid;
+        // Zero-CP touches still earn quality at ten stacks of Inner Quiet.
+        if (s.Expedience && (boosted || sturdy || c == Centered)) return Daring;
+        if (progress && (sturdy || c == Centered) && (!boosted || s.IQ >= 9 || left > r.BaseP * 15)) return Rapid;
+        if (sturdy || c == Centered) return Hasty;
+
+        if (c == Primed && s.Manip == 0 && s.D <= 25 && r.Manip && s.Cp >= 230) return Manipulation;
+        if (c == Primed && progress && left > 10 * r.BaseP && s.Ven == 0 && boosted && s.Inn < 3 && s.D >= 25) return Veneration;
+        if (s.D <= 15 && s.Manip == 0 && seekPliant && !s.CanFree) return Observe;
+        if (!boosted) return Innovation;
+        if (s.CanFree && s.D <= 20 && s.Manip == 0 && s.Inn >= 2) return Perfection;
+        if (s.Combo is Standard or Observe) return Advanced;
+        if (s.D <= 15 && s.Manip == 0) return s.IQ == 10 ? Finesse : Prudent;
+        if (s.Combo == Touch) return s.IQ <= 8 ? Refined : Standard;
+        if (s.Manip > 0 && s.D >= 20 && s.Inn >= 3 && s.IQ < 9) return Touch;
+        if (c == Pliant || s.Inn == 1 || s.D <= 20 && s.Manip == 0) return Prudent;
+        return Observe;
+    }
+
+    // Before committing Inner Quiet, spend surplus durability if even a
+    // normal Innovation + Great Strides + Blessing would fall short.
+    private static Move AqueductRecovery(RecipeStats r, State s, int minimum)
+    {
+        if (s.IQ != 10 || s.Heart || s.GS > 0 || s.Free || s.Step >= 92 || s.Cp > 155 ||
+            minimum - s.Q <= 15 * r.BaseQ || r.Goal - s.P > r.BaseP * 180 / 100) return None;
+
+        int cp = s.Cp - (r.Goal - s.P <= r.BaseP * 120 / 100 ? 0 : 7);
+        int cost = s.Condition is Sturdy or Robust ? 5 : 10;
+        if (s.Waste > 0) cost = (cost + 1) / 2;
+        if (cp < 24 || s.D <= cost || s.D - cost + (s.Manip > 0 ? 5 : 0) <= (s.CanFree ? 0 : 10)) return None;
+        if (s.Condition is Good or Excellent) return cp >= 74 && s.Inn > 0 ? Precise : Tricks;
+        if (s.Inn == 0 && cp >= 74 && s.D >= 25 && !s.Expedience) return Innovation;
+        if (s.Condition == Pliant && cp < 74) return None;
+        return s.Expedience ? Daring : Hasty;
+    }
+
     internal static Plan? PlanStep(RecipeStats r, State s, int minimum, double[] odds, double[] rerollOdds,
-        Move[]? previous, int waits, CancellationToken token = default, bool resin = false, double[][]? transitions = null, double[][]? rerolls = null, int tuning = 0)
+        Move[]? previous, int waits, CancellationToken token = default, bool resin = false, double[][]? transitions = null,
+        double[][]? rerolls = null, int tuning = 0, uint recipeId = 0, bool specialistEnabled = false)
     {
         token.ThrowIfCancellationRequested();
+        // Restrict the tested thresholds to the simulated effective stats. The
+        // live target can be clamped to the required quality by the recipe.
+        bool aqueduct = specialistEnabled && recipeId == 38252 && tuning == ExpertRisk.Classic && !resin && minimum == 31500 &&
+            r is { Level: 100, BaseP: 332, BaseQ: 346, Goal: 11250, Target: >= 31500 and <= 31520,
+                Durability: 60, MaxCp: 791, EnhancedGood: true, Manip: true } &&
+            s.Charges == 0 && s.Steady == 0 && s.Miracles == 0 && !s.MiracleActive;
+        if (aqueduct)
+        {
+            if (s.Q >= minimum && Completion.Immediate(r, s, minimum) is { } finish) return finish;
+            if (previous is { Length: > 0 } && Solver.Replay(r, s, previous) is { } known && known.End.Q >= minimum)
+                return known;
+            var pick = AqueductSetup(r, s, minimum, odds, waits);
+            if (pick == None) pick = AqueductRecovery(r, s, minimum);
+            if (pick != None && new ExpertRisk(minimum).Apply(r, s, pick, 0, out var next, out var appraisal) &&
+                Completion.Allowed(r, next, minimum))
+                return appraisal
+                    ? new([FinalAppraisal], ExpertRisk.WithAppraisal(s), Recheck: true)
+                    : new([pick], next, Recheck: true);
+        }
         // Very high mandatory quality demands multiple favorable conditions.
         // Save the wider search for the close or when a reserve cannot be proven.
         if (!resin && ExpertRisk.Eligible(r, s, minimum))
         {
             var safe = PlanHardRecipe();
-            return transitions == null ? safe : new ExpertRisk(minimum).Improve(r, s, safe, transitions, rerolls ?? transitions, waits, token, tuning);
+            var risk = new ExpertRisk(minimum);
+            var result = transitions == null ? safe : risk.Improve(r, s, safe, transitions, rerolls ?? transitions, waits, token, tuning);
+            // With no plan left, try a free touch only if a synthesis remains affordable.
+            if (result == null && aqueduct && s.Q < minimum && s.Step < 100 &&
+                r.Goal - s.P <= r.BaseP * 180 / 100 && (r.Goal - s.P <= r.BaseP * 120 / 100 || s.Cp >= 7))
+            {
+                var touch = s.Expedience ? Daring : Hasty;
+                if (risk.Apply(r, s, touch, 0, out var hit, out _) && hit.D > 0)
+                    return new([touch], hit, Recheck: true);
+            }
+            return result;
         }
 
         Plan? PlanHardRecipe()

@@ -79,6 +79,26 @@ static class ExpertChecks
             throw new Exception("Hard expert recipe missed Reflect opener");
         if (Expert.PlanStep(hard, last with { Q = 31500 }, 31500, odds, odds, [Basic], 0, transitions: transitions)?.Moves is not [Basic])
             throw new Exception("Risk displaced a passing finish");
+        Plan? Aqueduct(State state, uint id = 38252, bool enabled = true, int cp = 791, int target = 31520) =>
+            Expert.PlanStep(hard with { MaxCp = cp, Target = target }, state, 31500, odds, odds, null, 0,
+                tuning: ExpertRisk.Classic, recipeId: id, specialistEnabled: enabled);
+        var stacked = center with { IQ = 10, P = 11249 };
+        if (Aqueduct(stacked) is not { Moves: [Hasty], Recheck: true } ||
+            Aqueduct(stacked with { Expedience = true }, target: 31500)?.Moves is not [Daring] ||
+            Aqueduct(stacked with { Condition = Condition.Pliant, D = 10 })?.Moves is not [FullMend] ||
+            Aqueduct(near with { IQ = 10 })?.Moves is not [FinalAppraisal] ||
+            Aqueduct(last with { Q = 31500 })?.Moves is not [Basic])
+            throw new Exception("Aqueduct setup or finish changed");
+        var recovery = stacked with { Step = 58, Q = 25000, Cp = 80, D = 30, Condition = Condition.Normal };
+        if (Aqueduct(recovery) is not { Moves: [Hasty], Recheck: true } ||
+            Aqueduct(recovery with { Expedience = true })?.Moves is not [Daring] ||
+            Aqueduct(recovery with { Inn = 0 })?.Moves is not [Innovation] ||
+            Aqueduct(recovery with { Cp = 0, IQ = 0, D = 15, Manip = 0, CanFree = false })?.Moves is not [Hasty] ||
+            Aqueduct(last) != null)
+            throw new Exception("Aqueduct recovery failed to use spare durability or guard the minimum");
+        foreach (var fallback in new[] { Aqueduct(opener, id: 1), Aqueduct(opener, enabled: false), Aqueduct(opener, cp: 790) })
+            if (fallback is not { ProgressReserve: true })
+                throw new Exception("Aqueduct setup escaped its profile");
         var option = center with { Special = new(5, true, true, true), Inn = 0, Combo = Touch, Condition = Condition.Primed };
         if (!ExpertRisk.Activate(option, QuickInnovation, out var qi) || qi.Inn != 3 || qi.Special.Stock != 4 ||
             qi.Combo != None || qi.Step != option.Step || ExpertRisk.Activate(qi, QuickInnovation, out _))

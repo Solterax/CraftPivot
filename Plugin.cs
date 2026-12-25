@@ -296,6 +296,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                         : null;
                     // Live action availability takes priority over an inferred inventory change.
                     var expertState = input.S with { Special = input.S.Special with { Observations = Math.Max(1, 3 - observationsUsed) } };
+                    bool specialistEnabled = config.Delineations && input.S.Special != default;
                     int tuning = config.ExperimentalExpertSearch ? 0 : ExpertRisk.Classic;
                     var measure = measurement = new Measurement();
                     pending = Task.Run(() =>
@@ -307,7 +308,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                         if (result == null && expert)
                         {
                             measure.Stage = "Planning expert craft";
-                            result = Expert.PlanStep(input.R, expertState, required, odds, rerollOdds, tail, waits, token, resin, transitions, rerolls, tuning);
+                            result = Expert.PlanStep(input.R, expertState, required, odds, rerollOdds, tail, waits, token, resin, transitions, rerolls, tuning, activeRecipe, specialistEnabled);
                         }
                         else if (result == null)
                         {
