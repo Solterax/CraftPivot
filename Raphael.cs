@@ -26,6 +26,8 @@ record MacroResult(State End, int Observed, int Missing, string? Error)
 
 record Raphael(MacroInput Input, Move[] Moves)
 {
+    internal bool Cached { get; init; }
+
     internal static bool DeferGeneration(uint recipe, uint requested, uint? ready, uint? live, bool browsingDelay) =>
         recipe == requested || ready == recipe || (browsingDelay && live != recipe);
 

@@ -37,7 +37,17 @@ static class ReliableChecks
         var exe = Raphael.Locate(AppContext.BaseDirectory);
         foreach (bool prefer in new[] { false, true })
         {
-            var m = Raphael.Generate(exe, input, default, prefer).GetAwaiter().GetResult();
+            var dir = Directory.CreateTempSubdirectory("CraftPivot-cli-");
+            Raphael m;
+            try
+            {
+                var original = new RaphaelCache(dir.FullName).Resolve(input, prefer, false,
+                    () => Raphael.Generate(exe, input, default, prefer), default, Console.WriteLine).GetAwaiter().GetResult();
+                m = new RaphaelCache(dir.FullName).Resolve(input, prefer, false,
+                    () => throw new Exception("Cache miss on second request"), default, Console.WriteLine).GetAwaiter().GetResult();
+                if (!m.Cached || !original.Moves.SequenceEqual(m.Moves)) throw new Exception("Rotation mismatch");
+            }
+            finally { dir.Delete(true); }
             var plan = ReliableRotation.Check(m, 1, r, first, 15, false);
             Console.WriteLine($"{string.Join(' ', m.Moves)} guaranteed={plan != null}");
             if (prefer && plan == null) throw new Exception("No reliable CLI result");

@@ -126,5 +126,6 @@ ActivityChecks.Run(Check);
 ContextChecks.Run(Check);
 PreparationChecks.Run(Check);
 ReliableChecks.Run(Check);
+CacheChecks.Run(Check);
 CompletionChecks.Run(Check);
 Console.WriteLine($"{count} checks passed.");

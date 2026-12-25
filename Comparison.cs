@@ -21,6 +21,21 @@ public sealed unsafe partial class Plugin
             maxCp, enhanced, QuestManager.IsQuestComplete(Quests[job - 8]), level >= table.ClassJobLevel + 10 && !recipe.IsExpert && recipe.Number != 0);
     }
 
+    private readonly RaphaelCache rotationCache;
+    private readonly record struct Loadout(uint Job, int Level, int Craftsmanship, int Control, int Cp, uint Tool, int Quality, bool Reliable);
+    private Loadout? requestedStats;
+
+    private Loadout? CurrentStats()
+    {
+        var ps = PlayerState.Instance();
+        var inv = InventoryManager.Instance();
+        if (ps == null || inv == null || objects.LocalPlayer is not { } player) return null;
+        var tool = inv->GetInventorySlot(InventoryType.EquippedItems, 0);
+        int initial = tracking?.Start.Q ?? (editRecipe == CurrentRecipe ? startingQuality : 0);
+        return new(player.ClassJob.RowId, player.Level, ps->Attributes[70], ps->Attributes[71], (int)player.MaxCp,
+            tool == null ? 0 : tool->ItemId, initial, config.PreferRaphael);
+    }
+
     private Task<Raphael>? generation;
     private CancellationTokenSource? generationCancel;
     private string? generationError, generatingName;
@@ -48,6 +63,8 @@ public sealed unsafe partial class Plugin
         {
             showResult = false;
             tracking = new(id, r, s, minimum);
+            editRecipe = id;
+            startingQuality = s.Q;
         }
         if (tracking is { } t && t.Id == id)
         {
@@ -81,7 +98,9 @@ public sealed unsafe partial class Plugin
             candidate = id;
             generateAfter = now + 800;
         }
-        if (Raphael.DeferGeneration(id, requested, macro?.Input.Id, tracking?.Id, now < generateAfter)) return;
+        if (CurrentStats() is not { } stats) return;
+        bool matches = stats == requestedStats;
+        if (Raphael.DeferGeneration(id, matches ? requested : 0, matches ? macro?.Input.Id : null, tracking?.Id, now < generateAfter)) return;
         if (generation != null)
         {
             // Keep the previous solve alive if a completed craft still needs its comparison.
@@ -91,9 +110,10 @@ public sealed unsafe partial class Plugin
         BeginGeneration();
     }
 
-    private void BeginGeneration()
+    private void BeginGeneration(bool refresh = false)
     {
         requested = CurrentRecipe;
+        requestedStats = CurrentStats();
         if (editRecipe != requested) { editRecipe = requested; startingQuality = 0; }
         generationError = null;
         try
@@ -124,7 +144,9 @@ public sealed unsafe partial class Plugin
             lastTrace = null;
             macro = null;
             bool preferReliable = config.PreferRaphael;
-            generation = Task.Run(() => Raphael.Generate(Raphael.Locate(directory), input, token, preferReliable), token);
+            generation = Task.Run(() => rotationCache.Resolve(input, preferReliable, refresh,
+                () => Raphael.Generate(Raphael.Locate(directory), input, token, preferReliable),
+                token, message => log.Warning(message)), token);
         }
         catch (Exception e) { generationError = e.Message; }
     }
@@ -167,10 +189,12 @@ public sealed unsafe partial class Plugin
             if (detailed && context.Selection is { } preview)
             {
                 ImGui.SetNextItemWidth(Unit * 11);
-                ImGui.SliderInt("Starting quality", ref startingQuality, 0, Math.Max(0, preview.Quality), "%d", ImGuiSliderFlags.AlwaysClamp);
+                if (ImGui.SliderInt("Starting quality", ref startingQuality, 0, Math.Max(0, preview.Quality), "%d", ImGuiSliderFlags.AlwaysClamp))
+                    generateAfter = Environment.TickCount64 + 800;
             }
-            if (Button(CurrentRecipe == macro?.Input.Id ? "Regenerate macro" : "Generate Raphael macro", true)) BeginGeneration();
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Uses local raphael-cli.exe and current stats. Guaranteed steps can be used when Prefer Raphael is enabled.");
+            bool refresh = CurrentRecipe == macro?.Input.Id && requestedStats == CurrentStats();
+            if (Button(refresh ? "Regenerate macro" : "Generate Raphael macro", true)) BeginGeneration(refresh);
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(refresh ? "Bypass the cache and solve again." : "Reuse a saved rotation if the recipe and stats match. Otherwise run Raphael.");
         }
         if (generationError != null) ImGui.TextWrapped(generationError);
     }
@@ -184,7 +208,7 @@ public sealed unsafe partial class Plugin
         if (Button("Raphael", true)) OpenStats(4);
         if (macro is not { } m) return;
         if (expandRotation) { ImGui.SetNextItemOpen(true); expandRotation = false; }
-        if (!ImGui.TreeNode("Raphael rotation")) return;
+        if (!ImGui.TreeNode(m.Cached ? "Raphael rotation (cached)###RaphaelRotation" : "Raphael rotation###RaphaelRotation")) return;
         ImGui.TextWrapped(m.Input.Name);
         Rotation(m, false);
         ImGui.TreePop();
