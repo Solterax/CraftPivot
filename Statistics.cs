@@ -58,11 +58,11 @@ public sealed unsafe partial class Plugin
             if (!ImGui.BeginTabBar("##StatsRange")) return;
             try
             {
-                string[] tabs = ["Conditions", "Session", "All time", "Performance", "Raphael"];
+                string[] tabs = ["Conditions", "Session", "All time", "Performance", "Raphael", "Simulate"];
                 for (int i = 0; i < tabs.Length; i++)
                 {
                     if (!ImGui.BeginTabItem(tabs[i], statsTab == i ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None)) continue;
-                    try { if (i == 0) ConditionsView(); else if (i == 4) ComparisonView(); else DrawActivity(i); }
+                    try { if (i == 0) ConditionsView(); else if (i == 4) ComparisonView(); else if (i == 5) SimulationView(); else DrawActivity(i); }
                     finally { ImGui.EndTabItem(); }
                 }
                 statsTab = -1;

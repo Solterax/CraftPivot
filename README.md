@@ -2,6 +2,14 @@
 
 A live crafting advisor for Dalamud API 15. Install Craft Pivot from [Solterax's repository](https://raw.githubusercontent.com/Solterax/DalamudPlugins/main/pluginmaster.json). Type `/craftpivot` to open settings. The panel opens when you select a recipe in the standard or Cosmic crafting log. It shows recipe details before synthesis and stays open for live advice during the craft. The gear lets you turn automatic display off. Try Trial Synthesis first. Use manual advice or click **Start Auto**. Auto defaults to off and ends with the synthesis. Use **Stop Auto** or `/craftpivot stop` to cancel. Auto waits for action availability, animation locks and a fresh snapshot. It stops on rejection or unconfirmed actions. Only **Start Crafting** can begin a batch or use your selected consumables.
 
+## Simulate a recipe
+
+Equip the recipe's crafting job, select it in the normal or Cosmic crafting log and press **Simulate** beside **Craft X times**. Choose 1 to 50,000 attempts and click **Run simulation**. You can also use `/craftpivot simulate 5000`. Use `/craftpivot simulate` to see the last run or `/craftpivot simulate cancel` to stop and retain partial results.
+
+Each attempt starts with your current stats, active buffs, the starting quality set in the Raphael tab (zero by default), the same available delineations and the same permitted duty charges. Activate food and medicine first if you want their effects included. A matching Raphael rotation is checked if available and enabled. The solver samples condition estimates and action outcomes on a background worker. Material Miracle coverage is approximate and depends on your timing setting. Simulation never sends actions, spends items, teaches the condition model or changes real crafting totals.
+
+Success requires full progress and the recipe's mandatory quality. Target and maximum quality rates count successful crafts only, divided by all attempts. Averages include unfinished attempts. Use **Run details** for resources, stats and failure counts, or **Copy results** for a text summary. The in-memory summary is replaced on the next run.
+
 ## Starting a craft or batch
 
 1. Select the recipe and assign the materials in the normal or Cosmic crafting log. Set **Craft X times** to the number of syntheses, from 1 to 999. The count resets to one when the batch ends.
@@ -69,9 +77,9 @@ Demanding expert recipes with a high mandatory minimum use Reflect and condition
 
 **Crumbling Aqueduct Resin (38252).** Use Trial Synthesis first. Enable Use Crafter's Delineations and leave Expanded expert search off. The specialist strategy requires level 100, base progress 332, base quality 346, 791 max CP, enhanced Good, Manipulation and no active or available duty actions. Other profiles keep the existing planner.
 
-The setup uses favorable conditions for Rapid Synthesis and zero-CP touches even at ten Inner Quiet stacks. It prioritizes discounted repairs on Pliant. When a normal buffed Byregot finish would fall short, the solver can use surplus durability to build quality before committing. A last-chance touch requires enough resources for synthesis afterward. Misses still cost durability and the 31,500 minimum can still leave a craft stalled.
+The setup uses Veneration earlier and favors Tricks of the Trade on Good while building Inner Quiet. During Innovation it can use Hasty Touch with at least 20 durability, even at ten stacks. At low durability it can use Observe while Manipulation restores durability. When behind on CP it can reroll a condition before a costly repair or use an active Heart and Soul for Tricks. The solver still checks for a passing finish before spending those resources. Misses cost durability and a craft can still stall below the mandatory 31,500 quality.
 
-The setup alone cleared 8,396 of 10,000 offline attempts. On a matched subset of 1,250 seeds (9312000 through 9313249), the setup alone cleared 1,067 (85.36%). The integrated recovery version cleared 1,108 (88.64%), including 1,099 at maximum quality. It averaged 0.59 delineations and 61.45 steps. Reproduce the integrated result with `dotnet run -c Release --project tests -- expert 1250 9312000 classic 6 recovery.csv`.
+In 5,000 offline specialist simulations, 4,822 reached the minimum (96.44%) and 4,806 reached maximum quality (96.12%). The solver averaged 71.12 steps and 0.36 delineations per attempt. To reproduce the first batch, run `dotnet run -c Release --project tests -- expert 1000 28670000 classic 6 batch1.csv`. The remaining four batches start at 28671000, 28672000, 28673000 and 28674000. Use a separate output file for each batch.
 
 The simulation starts at zero quality with 5,953 craftsmanship, 5,605 control, 791 CP and enhanced Good. The specialist benchmark allows up to five delineations per craft and no duty actions. It samples a fixed distribution derived from the expert prior and 51 observed transitions from two trial crafts. The solver receives the same distribution. This measures performance under that model only. Live rates may differ. The benchmark checks the cached Raphael macro before each decision.
 

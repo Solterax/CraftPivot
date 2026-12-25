@@ -116,15 +116,15 @@ static class Expert
         }
 
         if (c is Good or Excellent)
-            return canTouch && (boosted || s.IQ < 8 || c == Excellent || s.Cp > r.MaxCp - 20) ? Precise : Tricks;
+            return canTouch && (boosted && s.IQ >= 8 || c == Excellent || s.Cp > r.MaxCp - 20) ? Precise : Tricks;
 
         if (!canTouch)
         {
             if (s.Manip > 0)
             {
+                if (waits < 4) return Observe;
                 if (!boosted && s.D + 5 > cost) return Innovation;
                 if (s.IQ == 10 && boosted && s.Cp >= 195) return Finesse;
-                if (waits < 4) return Observe;
             }
             if (s.CanFree && boosted && s.D >= 5) return Perfection;
             if (seekPliant) return Observe;
@@ -132,8 +132,13 @@ static class Expert
             return None;
         }
 
+        if (progress && left > 6 * r.BaseP && s.Ven == 0 && s.Cp > 160 && !s.Expedience &&
+            (c is Primed or Pliant || s.Step == 2 || left > 12 * r.BaseP && c == Normal))
+            return Veneration;
         if (s.Free) return boosted ? Prep : Innovation;
         if (urgent && (c == Centered || sturdy || c == Malleable || !boosted)) return Rapid;
+        if (progress && left > 10 * r.BaseP && s.Ven == 0 && !boosted && !sturdy && c != Centered && c != Malleable)
+            return Veneration;
         if (progress && (c == Malleable || s.Ven > 0) && !s.Expedience) return Rapid;
         // Zero-CP touches still earn quality at ten stacks of Inner Quiet.
         if (s.Expedience && (boosted || sturdy || c == Centered)) return Daring;
@@ -145,10 +150,10 @@ static class Expert
         if (s.D <= 15 && s.Manip == 0 && seekPliant && !s.CanFree) return Observe;
         if (!boosted) return Innovation;
         if (s.CanFree && s.D <= 20 && s.Manip == 0 && s.Inn >= 2) return Perfection;
+        if (s.D >= 20) return Hasty;
         if (s.Combo is Standard or Observe) return Advanced;
         if (s.D <= 15 && s.Manip == 0) return s.IQ == 10 ? Finesse : Prudent;
         if (s.Combo == Touch) return s.IQ <= 8 ? Refined : Standard;
-        if (s.Manip > 0 && s.D >= 20 && s.Inn >= 3 && s.IQ < 9) return Touch;
         if (c == Pliant || s.Inn == 1 || s.D <= 20 && s.Manip == 0) return Prudent;
         return Observe;
     }
@@ -186,7 +191,16 @@ static class Expert
             if (s.Q >= minimum && Completion.Immediate(r, s, minimum) is { } finish) return finish;
             if (previous is { Length: > 0 } && Solver.Replay(r, s, previous) is { } known && known.End.Q >= minimum)
                 return known;
+            if (s.Heart && s.Cp <= 220 && s.Condition is not (Good or Excellent) &&
+                Solver.Advance(r, s, Solver.Skills[(int)Tricks - 1], out var restored))
+                return new([Tricks], restored, Recheck: true);
             var pick = AqueductSetup(r, s, minimum, odds, waits);
+            // Reroll only when behind on both durability and the estimated CP budget.
+            int budget = (minimum - s.Q) / 45 + (r.Goal - s.P) / 100 - 30;
+            if (s.Q < minimum - 23 * r.BaseQ && !s.Heart && s.GS == 0 && s.Step < 84 &&
+                s.Condition is not (Good or Excellent or Pliant) && s.D <= 15 && s.Manip == 0 && !s.Free &&
+                pick is FullMend or None && s.Cp < budget && ExpertRisk.Activate(s, CarefulObservation, out var roll))
+                return new([CarefulObservation], roll, Recheck: true);
             if (pick == None) pick = AqueductRecovery(r, s, minimum);
             if (pick != None && new ExpertRisk(minimum).Apply(r, s, pick, 0, out var next, out var appraisal) &&
                 Completion.Allowed(r, next, minimum))

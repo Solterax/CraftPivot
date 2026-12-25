@@ -3,7 +3,7 @@
     "Author": "Solterax",
     "Name": "Craft Pivot",
     "InternalName": "CraftPivot",
-    "AssemblyVersion": "0.13.1.0",
+    "AssemblyVersion": "0.14.0.0",
     "Description": "Start Crafting supports a repeat count and saved inventory food and medicine. Compare a local Raphael CLI macro in /craftpivot raphael and choose fastest, custom or macro timing. Open a normal or Cosmic recipe to preview it. Use next step executes one suggestion during synthesis. Compares touch combos with condition opportunities and lets you cap each Stellar action per craft. Use /craftpivot for settings and Appearance, /craftpivot stats for conditions and activity, or /craftpivot perf for performance. Specialist delineation spending is opt-in. Experimental estimates. Start Auto for one craft or follow suggestions manually. Use /craftpivot stop to stop.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/Solterax/CraftPivot",
@@ -19,9 +19,9 @@
     "LoadPriority": 0,
     "Punchline": "Recalculate crafting rotations after every step, including Cosmic Exploration.",
     "AcceptsFeedback": true,
-    "LastUpdate": "1798202432",
-    "Changelog": "Explain Expanded expert search below the checkbox. Hover over the setting for the five strategies and guidance for Crumbling Aqueduct Resin. Solver behavior is unchanged.",
-    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.13.1/CraftPivot-plugin.zip",
-    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.13.1/CraftPivot-plugin.zip"
+    "LastUpdate": "1798224033",
+    "Changelog": "Simulate a selected recipe in the crafting log or use /craftpivot simulate 5000. View completion, quality, steps and delineations without spending items. Improve Crumbling Aqueduct Resin for the tested 791 CP specialist profile with delineations enabled and expanded search off. The strategy finished 4,822 of 5,000 simulations. Live results may vary.",
+    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.14.0/CraftPivot-plugin.zip",
+    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.14.0/CraftPivot-plugin.zip"
   }
 ]

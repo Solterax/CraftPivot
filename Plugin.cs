@@ -79,7 +79,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         savedTheme = new(config.ThemeColours);
         activity = new(pi.GetPluginConfigDirectory());
         rotationCache = new(pi.GetPluginConfigDirectory());
-        commands.AddHandler("/craftpivot", new CommandInfo((_, args) => { if (args.Trim().Equals("stop", StringComparison.OrdinalIgnoreCase)) StopCrafting(); else if (args.Trim().Equals("stats", StringComparison.OrdinalIgnoreCase)) OpenStats(); else if (args.Trim().Equals("perf", StringComparison.OrdinalIgnoreCase)) OpenStats(3); else if (args.Trim().Equals("raphael", StringComparison.OrdinalIgnoreCase)) OpenStats(4); else if (settings) settings = false; else Open(); }) { HelpMessage = "Settings and advice. Use /craftpivot stats for condition rates or /craftpivot stop to cancel Auto." });
+        commands.AddHandler("/craftpivot", new CommandInfo((_, args) => { if (SimulationCommand(args)) return; if (args.Trim().Equals("stop", StringComparison.OrdinalIgnoreCase)) StopCrafting(); else if (args.Trim().Equals("stats", StringComparison.OrdinalIgnoreCase)) OpenStats(); else if (args.Trim().Equals("perf", StringComparison.OrdinalIgnoreCase)) OpenStats(3); else if (args.Trim().Equals("raphael", StringComparison.OrdinalIgnoreCase)) OpenStats(4); else if (settings) settings = false; else Open(); }) { HelpMessage = "Settings and advice. Use /craftpivot simulate 100 for trials, /craftpivot stats for condition rates or /craftpivot stop to cancel Auto." });
         pi.UiBuilder.OpenConfigUi += Open;
         pi.UiBuilder.OpenMainUi += Open;
         pi.UiBuilder.Draw += Draw;
@@ -91,6 +91,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         pi.UiBuilder.OpenConfigUi -= Open;
         pi.UiBuilder.OpenMainUi -= Open;
         commands.RemoveHandler("/craftpivot");
+        simulationCancel?.Cancel();
+        simulationCancel?.Dispose();
         generationCancel?.Cancel();
         generationCancel?.Dispose();
         activity.Dispose();

@@ -89,6 +89,21 @@ static class ExpertChecks
             Aqueduct(near with { IQ = 10 })?.Moves is not [FinalAppraisal] ||
             Aqueduct(last with { Q = 31500 })?.Moves is not [Basic])
             throw new Exception("Aqueduct setup or finish changed");
+        var setup = stacked with { Condition = Condition.Normal, Cp = 400, D = 30, Manip = 0, IQ = 5 };
+        if (Aqueduct(setup with { Condition = Condition.Good })?.Moves is not [Tricks] ||
+            Aqueduct(setup with { Condition = Condition.Good, IQ = 8 })?.Moves is not [Precise] ||
+            Aqueduct(setup with { Step = 2, P = 0, Inn = 0 })?.Moves is not [Veneration] ||
+            Aqueduct(setup with { Combo = Observe }) is not { Moves: [Hasty], Recheck: true } ||
+            Aqueduct(setup with { D = 10, Manip = 2, IQ = 10 })?.Moves is not [Observe])
+            throw new Exception("Aqueduct setup lost its CP or durability priorities");
+
+        var strained = setup with { D = 10, Cp = 210, CanFree = false, Special = new(1, true, false, false) };
+        if (Aqueduct(strained) is not { Moves: [CarefulObservation], Recheck: true, End.Special.Stock: 0 } ||
+            Aqueduct(strained with { Special = default })?.Moves is not [FullMend] ||
+            Aqueduct(strained with { Cp = 700 })?.Moves is not [FullMend] ||
+            Aqueduct(strained with { Heart = true }) is not { Moves: [Tricks], Recheck: true, End.Cp: 230 })
+            throw new Exception("Aqueduct recovery ignored the CP budget or specialist availability");
+
         var recovery = stacked with { Step = 58, Q = 25000, Cp = 80, D = 30, Condition = Condition.Normal };
         if (Aqueduct(recovery) is not { Moves: [Hasty], Recheck: true } ||
             Aqueduct(recovery with { Expedience = true })?.Moves is not [Daring] ||

@@ -43,6 +43,48 @@ static class ExpertBenchmark
         return (odds, rerolls);
     }
 
+    internal static void SimulationChecks(int count)
+    {
+        var (odds, rerolls) = Conditions();
+        var input = new SimulationInput(Macro.Input, Stats.Target, Minimum, Flags,
+            [odds, odds, odds, rerolls, rerolls], Macro, false, true, 5, 0, 0, 0, 0, count, 28670000);
+        TrialTotals total = new();
+        Simulation.Run(input, t => total = t, default);
+        if (total.Done != count || total.Blocked + total.Limited != 0 ||
+            count == 5000 && (total.Success != 4822 || total.Max != 4806 || total.Items != 1806 ||
+                total.Steps != 355620 || total.Quality != 156998026))
+            throw new Exception($"Simulation diverged from the frozen sample. {total}");
+        Console.WriteLine(total);
+        var easy = input with
+        {
+            Recipe = Macro.Input with { Id = 1, Expert = false, Stats = Stats with { Goal = 100, Target = 100, Eye = true } },
+            Target = 100, Minimum = 0, Flags = 15, Rotation = null, SpecialistEnabled = false, Stock = 0, Count = 2
+        };
+        Simulation.Run(easy, t => total = t, default);
+        if (total.Done != 2 || total.Success != 2 || total.Max != 2 || total.Items != 0)
+            throw new Exception($"Normal recipe failed. {total}");
+        var book = new ConditionBook([]);
+        var row = book.Find(37987, "Archaeological Extraction Resin", 15, false, true);
+        var cosmic = easy with
+        {
+            Recipe = easy.Recipe with { Id = 37987, Stats = new(100, 315, 305, 7200, 24100, 80, 776, true, true) },
+            Target = 24100, Miracles = 1, Count = 1,
+            Rates = Enumerable.Range(0, 5).Select(mode => ConditionBook.All.Select(c =>
+                book.Read(row, mode, (int)c).Used).ToArray()).ToArray()
+        };
+        Simulation.Run(cosmic, t => total = t, default);
+        if (total.Success != 1 || total.Miracles != 1 || total.Items != 0)
+            throw new Exception($"Cosmic simulation missed the duty budget. {total}");
+        using var cancel = new CancellationTokenSource();
+        int received = 0;
+        try
+        {
+            Simulation.Run(input with { Count = 2 }, t => { received++; cancel.Cancel(); }, cancel.Token);
+            throw new Exception("Simulation ignored cancellation");
+        }
+        catch (OperationCanceledException) when (received == 1) { }
+    }
+
     // Use matched rolls within each round. Only the strongest challenger sees
     // the validation seeds, and neither round touches the comparison sample.
     internal static void Tune()

@@ -127,6 +127,9 @@ public sealed unsafe partial class Plugin
         ImGui.SetNextItemWidth(Unit * 10);
         if (ImGui.InputInt("Craft X times", ref craftCount)) craftCount = Math.Clamp(craftCount, 1, 999);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Number of syntheses. Repeats only after a confirmed finish.");
+        Right(ImGui.CalcTextSize("Simulate").X + ImGui.GetStyle().FramePadding.X * 2);
+        if (Button("Simulate")) OpenStats(5);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Test this recipe without crafting or spending items.");
         bool edit = ImGui.Checkbox("Use food and medicine", ref config.UseSupplies);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Start Crafting uses missing buffs only. Different active buffs may be replaced.");
         if (config.UseSupplies)

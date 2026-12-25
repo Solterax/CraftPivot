@@ -109,6 +109,31 @@ public sealed unsafe partial class Plugin
         BeginGeneration();
     }
 
+    private MacroInput ReadRecipeInput(out int flags, out int minimum)
+    {
+        var player = objects.LocalPlayer;
+        var ps = PlayerState.Instance();
+        uint job = player?.ClassJob.RowId ?? 0;
+        uint id = CurrentRecipe;
+        if (player == null || ps == null || job is < 8 or > 15 ||
+            !data.GetExcelSheet<Recipe>().TryGetRow(id, out var recipe) || recipe.CraftType.RowId + 8 != job)
+            throw new InvalidOperationException("Equip the crafting job for this recipe first.");
+        var table = recipe.RecipeLevelTable.Value;
+        int level = player.Level;
+        if (recipe.Number == 0 && level < 100) table = data.GetExcelSheet<RecipeLevelTable>().First(t => t.ClassJobLevel == level);
+        int goal = table.Difficulty * recipe.DifficultyFactor / 100;
+        int quality = (int)((long)table.Quality * recipe.QualityFactor / 100);
+        int durability = recipe.RecipeLevelTable.Value.Durability * recipe.DurabilityFactor / 100;
+        if (goal <= 0 || durability <= 0 || table.ProgressDivider == 0 || table.QualityDivider == 0)
+            throw new InvalidOperationException("Recipe stats unavailable.");
+        var r = Stats(recipe, table, level, job, ps, InventoryManager.Instance(), (int)player.MaxCp, goal, quality, durability);
+        int initial = tracking?.Start.Q ?? Math.Clamp(editRecipe == id ? startingQuality : 0, 0, quality);
+        string name = recipe.ItemResult.Value.Name.ToString();
+        flags = table.ConditionsFlag;
+        minimum = (int)recipe.RequiredQuality;
+        return new(id, name, r, table.RowId, table.ClassJobLevel, recipe.IsExpert, ps->Attributes[70], ps->Attributes[71], initial);
+    }
+
     private void BeginGeneration(bool refresh = false)
     {
         requested = CurrentRecipe;
@@ -117,29 +142,11 @@ public sealed unsafe partial class Plugin
         generationError = null;
         try
         {
-            var player = objects.LocalPlayer;
-            var ps = PlayerState.Instance();
-            uint job = player?.ClassJob.RowId ?? 0;
-            uint id = CurrentRecipe;
-            if (player == null || ps == null || job is < 8 or > 15 ||
-                !data.GetExcelSheet<Recipe>().TryGetRow(id, out var recipe) || recipe.CraftType.RowId + 8 != job)
-                throw new InvalidOperationException("Equip the crafting job for this recipe first.");
-            var table = recipe.RecipeLevelTable.Value;
-            int level = player.Level;
-            if (recipe.Number == 0 && level < 100) table = data.GetExcelSheet<RecipeLevelTable>().First(t => t.ClassJobLevel == level);
-            int goal = table.Difficulty * recipe.DifficultyFactor / 100;
-            int quality = (int)((long)table.Quality * recipe.QualityFactor / 100);
-            int durability = recipe.RecipeLevelTable.Value.Durability * recipe.DurabilityFactor / 100;
-            if (goal <= 0 || durability <= 0 || table.ProgressDivider == 0 || table.QualityDivider == 0)
-                throw new InvalidOperationException("Recipe stats unavailable.");
-            var r = Stats(recipe, table, level, job, ps, InventoryManager.Instance(), (int)player.MaxCp, goal, quality, durability);
-            int initial = tracking?.Start.Q ?? Math.Clamp(startingQuality, 0, quality);
-            string name = recipe.ItemResult.Value.Name.ToString();
-            MacroInput input = new(id, name, r, table.RowId, table.ClassJobLevel, recipe.IsExpert, ps->Attributes[70], ps->Attributes[71], initial);
+            var input = ReadRecipeInput(out _, out _);
+            generatingName = input.Name;
             var directory = pi.AssemblyLocation.DirectoryName!;
             generationCancel = new();
             var token = generationCancel.Token;
-            generatingName = name;
             lastTrace = null;
             macro = null;
             bool preferReliable = config.PreferRaphael;
