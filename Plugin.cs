@@ -18,6 +18,9 @@ public class Config : IPluginConfiguration
     public int Target = 100;
     public int Miracle = 1;
     public int Steady = 1;
+    public Dictionary<string, Dictionary<string, int>> CustomThemes { get; set; } = new();
+    public string? ActiveThemeName { get; set; }
+    public Dictionary<string, int> ThemeColours { get; set; } = new();
     public bool AutoShow = true;
     public bool Delineations = false;
     public bool Learn = true;
@@ -33,6 +36,9 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     private readonly IDataManager data;
     private readonly IPluginLog log;
     private readonly Config config;
+    private readonly Activity activity;
+    private sealed class Measurement { public long Us, Bytes; }
+    private Measurement? measurement;
     private bool settings, active;
     private int recipeId, lastStep, miracleCharges, steadyCharges, seconds;
     private readonly Budget miracles = new(), steady = new();
@@ -51,18 +57,22 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         this.pi = pi; this.commands = commands; this.gui = gui; this.objects = objects; this.data = data; this.log = log;
         config = pi.GetPluginConfig() as Config ?? new();
         book = new(config.History);
-        commands.AddHandler("/craftpivot", new CommandInfo((_, args) => { if (args.Trim().Equals("stop", StringComparison.OrdinalIgnoreCase)) auto.Stop(); else if (args.Trim().Equals("stats", StringComparison.OrdinalIgnoreCase)) OpenStats(); else settings = !settings; }) { HelpMessage = "Settings and advice. Use /craftpivot stats for condition rates or /craftpivot stop to cancel Auto." });
+        savedTheme = new(config.ThemeColours);
+        activity = new(pi.GetPluginConfigDirectory());
+        commands.AddHandler("/craftpivot", new CommandInfo((_, args) => { if (args.Trim().Equals("stop", StringComparison.OrdinalIgnoreCase)) auto.Stop(); else if (args.Trim().Equals("stats", StringComparison.OrdinalIgnoreCase)) OpenStats(); else if (args.Trim().Equals("perf", StringComparison.OrdinalIgnoreCase)) OpenStats(3); else if (settings) settings = false; else Open(); }) { HelpMessage = "Settings and advice. Use /craftpivot stats for condition rates or /craftpivot stop to cancel Auto." });
         pi.UiBuilder.OpenConfigUi += Open;
         pi.UiBuilder.OpenMainUi += Open;
         pi.UiBuilder.Draw += Draw;
     }
-    private void Open() => settings = true;
+    private void Open() { settings = true; dismissed = false; nextCollapsed = false; }
     public void Dispose()
     {
         pi.UiBuilder.Draw -= Draw;
         pi.UiBuilder.OpenConfigUi -= Open;
         pi.UiBuilder.OpenMainUi -= Open;
         commands.RemoveHandler("/craftpivot");
+        activity.Dispose();
+        if (activity.Error != null) log.Warning($"Activity save failed. {activity.Error}");
         SaveHistory();
         Stop();
     }
@@ -100,6 +110,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
             book.End();
             live = null;
             SaveHistory();
+            activity.Close();
+            dismissed = false;
             active = false;
             lastStep = recipeId = 0;
             return null;
@@ -113,7 +125,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         var v = ui->AtkValues;
         int step = v[15].Int;
         uint id = note->CraftingRecipeId != 0 ? note->CraftingRecipeId : note->ActiveCraftRecipeId;
-        if (id == 0 || step < 1 || v[7].Int <= 0 || v[12].Int is < 0 or > 10 ||
+        if (id == 0 || step < 1 || v[12].Int is < 0 or > 10 ||
             !data.GetExcelSheet<Recipe>().TryGetRow(id, out var recipe)) return null;
         if (recipeId != id || step < lastStep)
         {
@@ -131,8 +143,14 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         int goal = table.Difficulty * recipe.DifficultyFactor / 100;
         int quality = (int)((long)table.Quality * recipe.QualityFactor / 100);
         int durability = recipe.RecipeLevelTable.Value.Durability * recipe.DurabilityFactor / 100;
-        if (goal <= v[5].Int || goal <= 0 || durability <= 0 || table.ProgressDivider == 0 || table.QualityDivider == 0) return null;
+        if (goal <= 0 || durability <= 0 || table.ProgressDivider == 0 || table.QualityDivider == 0) return null;
         requiredQuality = (int)recipe.RequiredQuality;
+        if (goal <= v[5].Int || v[7].Int <= 0)
+        {
+            bool qualityApplies = recipe.CanHq || recipe.ItemResult.Value.AlwaysCollectable || recipe.Number == 0 || requiredQuality > 0;
+            activity.Finish((int)id, v[5].Int >= goal && v[9].Int >= requiredQuality, v[9].Int, qualityApplies ? quality : 0);
+            return null;
+        }
         int target = Math.Max((int)recipe.RequiredQuality, quality * config.Target / 100);
         if (!recipe.CanHq && !recipe.ItemResult.Value.AlwaysCollectable && recipe.Number != 0) target = (int)recipe.RequiredQuality;
         int Base(int stat, int div, int add, int mod) => (int)((stat * 10.0 / div + add) * (level <= table.ClassJobLevel ? mod / 100.0 : 1));
@@ -181,6 +199,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
             }
         s.Special = Availability(job, level, inv, am, s);
         live ??= book.Find((int)id, recipe.ItemResult.Value.Name.ToString(), table.ConditionsFlag, recipe.IsExpert, level >= 63);
+        activity.Observe((int)id, step, v[1].Type == FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.Bool && v[1].Byte == 1, auto.Running, Environment.TickCount64, s.Special.Stock, miracles.Used, steady.Used);
         return (r, s);
     }
 
@@ -192,6 +211,12 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
             nextRead = now + (auto.Running ? 40 : 100);
             try
             {
+                activity.Tick(now);
+                if (pending is { IsCompletedSuccessfully: true } && measurement is { } done)
+                {
+                    activity.Solved(done.Us, done.Bytes);
+                    measurement = null;
+                }
                 var current = Read();
                 if (current != snapshot)
                 {
@@ -220,11 +245,17 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                     var rerollOdds = input.S.Special.Can(Move.CarefulObservation)
                         ? book.Read(live!, input.S.MiracleActive ? 4 : 3, (int)input.S.Condition, false, config.Learn).Used : odds;
                     int required = requiredQuality;
+                    var measure = measurement = new Measurement();
                     pending = Task.Run(() =>
                     {
+                        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                        long before = GC.GetAllocatedBytesForCurrentThread();
                         var plan = (resin ? Resin.Project(input.R, input.S, token, odds) : null) ?? Solver.Solve(input.R, input.S, token, tail);
                         plan = Lookahead.Choose(input.R, input.S, plan, odds, required);
-                        return Specialist.Improve(input.R, input.S, plan, rerollOdds, required);
+                        var result = Specialist.Improve(input.R, input.S, plan, rerollOdds, required);
+                        measure.Us = (long)System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMicroseconds;
+                        measure.Bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                        return result;
                     }, token);
                 }
                 TryAuto(now);
@@ -237,89 +268,6 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                 log.Error(e, "Reading synthesis");
             }
         }
-        Statistics();
-        if (!auto.Running && !settings && !(active && config.AutoShow)) return;
-        if (ImGui.Begin("Craft Pivot", ImGuiWindowFlags.AlwaysAutoResize))
-        {
-            if (snapshot is { } x)
-            {
-                if (recipeId == 37987 && (!Resin.Matches(x.R) || config.Miracle != 1))
-                    ImGui.TextDisabled("Resin preset requires 315 base progress, 305 base quality,\n776 CP, enhanced Good, 100% target and 1 Miracle.");
-                Advice(x.R, x.S);
-            }
-            else ImGui.TextUnformatted(active ? "Waiting for craft data..." : "Start a synthesis to see your next action.");
-            if (auto.Running)
-            {
-                if (ImGui.Button("Stop Auto")) auto.Stop();
-                ImGui.SameLine();
-                ImGui.TextUnformatted("Auto active for this craft");
-            }
-            else if (snapshot is { } craft && pending is { IsCompletedSuccessfully: true, Result: not null })
-            {
-                if (ImGui.Button("Start Auto for this craft")) auto.Start(craft.S.Step, now);
-                if (auto.Message.Length > 0) ImGui.TextDisabled(auto.Message);
-            }
-            if (ImGui.Button(settings ? "Hide settings" : "Settings")) settings = !settings;
-            ImGui.SameLine();
-            if (ImGui.Button("Condition statistics")) OpenStats();
-            if (settings)
-            {
-                ImGui.Separator();
-                bool edit = ImGui.Checkbox("Show during synthesis", ref config.AutoShow);
-                edit |= ImGui.Checkbox("Learn from observed conditions", ref config.Learn);
-                edit |= ImGui.Checkbox("Use Crafter's Delineations", ref config.Delineations);
-                ImGui.TextDisabled("Each specialist action consumes one. Auto can spend up to five per craft.");
-                ImGui.SetNextItemWidth(160);
-                edit |= ImGui.SliderInt("Quality target", ref config.Target, 0, 100, "%d%%");
-                ImGui.TextDisabled("Maximum uses per craft (0 disables)");
-                ImGui.SetNextItemWidth(160);
-                edit |= ImGui.SliderInt("Material Miracle", ref config.Miracle, 0, 5);
-                ImGui.SetNextItemWidth(160);
-                edit |= ImGui.SliderInt("Stellar Steady Hand", ref config.Steady, 0, 5);
-                if (edit) { auto.Stop(); Stop(); pi.SavePluginConfig(config); }
-            }
-        }
-        ImGui.End();
-    }
-
-    private void Advice(RecipeStats r, State s)
-    {
-        ImGui.TextUnformatted($"Step {s.Step}    {s.Condition}    IQ {s.IQ}    {s.Cp} CP    {s.D} durability");
-        ImGui.TextUnformatted($"Progress {s.P}/{r.Goal}    Quality {s.Q}/{r.Target}");
-        if (config.Delineations) ImGui.TextUnformatted($"Specialist    {s.Special.Stock} delineations available");
-        if (currentOdds is { } rates) ImGui.TextDisabled($"Next step    Good {rates[1]:P1}    Excellent {rates[2]:P1}");
-        if (seconds > 0 || miracleCharges > 0 || miracles.Used > 0)
-            ImGui.TextUnformatted($"Miracle   {s.Miracles} usable / {miracleCharges} left    {seconds}s");
-        if (s.Steady > 0 || steadyCharges > 0 || steady.Used > 0)
-            ImGui.TextUnformatted($"Steady   {s.Charges} usable / {steadyCharges} left    {s.Steady} steps");
-        ImGui.Separator();
-        if (pending == null || !pending.IsCompleted) ImGui.TextDisabled("Recalculating...");
-        else if (!pending.IsCompletedSuccessfully) ImGui.TextDisabled("Search interrupted.");
-        else if (pending.Result is not { } plan) ImGui.TextUnformatted("No reliable finish found.");
-        else
-        {
-            var next = plan.Moves[0];
-            ImGui.TextColored(new Vector4(.45f, .94f, .78f, 1), Solver.Name(next));
-            if (next is Move.Miracle or Move.CarefulObservation) ImGui.TextDisabled(plan.Alternative ?? "Recalculate after the condition changes.");
-            else if (Specialist.CostsItem(next)) ImGui.TextDisabled($"Costs 1 delineation. Planned follow-up: {Solver.Name(plan.Moves[1])}");
-            else
-            {
-                if (s.Combo != Move.None)
-                {
-                    bool keep = s.Combo == Move.Touch ? next is Move.Standard or Move.Refined : next == Move.Advanced;
-                    ImGui.TextDisabled(keep ? "Continue the touch combo." : "Break the touch combo.");
-                }
-                if (plan.Moves[^1] == Move.Miracle) ImGui.TextDisabled("Resin plan up to Material Miracle");
-                else ImGui.TextUnformatted($"Projected quality {Math.Min(plan.End.Q, r.Target)} / {r.Target}    {plan.Moves.Length} actions");
-                if (plan.Moves[^1] != Move.Miracle && plan.End.Q < r.Target) ImGui.TextColored(new Vector4(1, .7f, .32f, 1), "Below target. Check required quality.");
-                if (plan.Alternative != null) ImGui.TextUnformatted(plan.Alternative);
-                if (ImGui.TreeNode("Projected rotation"))
-                {
-                    ImGui.TextDisabled("Unknown conditions assume Normal.");
-                    for (int i = 0; i < plan.Moves.Length; i++) ImGui.TextUnformatted($"{i + 1,2}   {Solver.Name(plan.Moves[i])}");
-                    ImGui.TreePop();
-                }
-            }
-        }
+        Windows(now);
     }
 }

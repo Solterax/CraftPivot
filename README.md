@@ -1,6 +1,6 @@
 # Craft Pivot
 
-A live crafting advisor for Dalamud API 15. Install Craft Pivot from [Solterax's repository](https://raw.githubusercontent.com/Solterax/DalamudPlugins/main/pluginmaster.json). Type `/craftpivot` to open settings. The panel appears during synthesis by default. Try Trial Synthesis first. Use manual advice or click **Start Auto for this craft**. Auto defaults to off and ends with the synthesis. Use **Stop Auto** or `/craftpivot stop` to cancel. Auto waits for action availability, animation locks and a fresh snapshot. It stops on rejection or unconfirmed actions. It never starts another craft or consumes food or medicine.
+A live crafting advisor for Dalamud API 15. Install Craft Pivot from [Solterax's repository](https://raw.githubusercontent.com/Solterax/DalamudPlugins/main/pluginmaster.json). Type `/craftpivot` to open settings. The panel appears during synthesis by default. Try Trial Synthesis first. Use manual advice or click **Start Auto**. Auto defaults to off and ends with the synthesis. Use **Stop Auto** or `/craftpivot stop` to cancel. Auto waits for action availability, animation locks and a fresh snapshot. It stops on rejection or unconfirmed actions. It never starts another craft or consumes food or medicine.
 
 ## How to use it
 
@@ -9,6 +9,18 @@ A live crafting advisor for Dalamud API 15. Install Craft Pivot from [Solterax's
 - Set separate per-craft recommendation limits for Material Miracle and Stellar Steady Hand. Each defaults to one. Zero disables recommendations. Available uses are capped by current charges. Spending is counted from observed charge decreases, including manual uses. Reloading mid-craft loses the earlier count. Limits reset each craft even when the mission shares charges across crafts.
 - The solver tries lower Steady Hand budgets first. It saves charges when it can already meet the target. In the general solver, Miracle is a timed opportunity, recommended on a Normal step after the opener with at least five projected actions left, below target and outside a combo, Great Strides or Muscle Memory. Recheck after using it.
 - Centered can show a separate optional gamble with quality estimates for both outcomes. The main plan only uses uncertain actions under Stellar Steady Hand.
+
+## Overlay and appearance
+
+Use the gear for settings, the clock for conditions and **Stats** for activity. Right-click the title bar to collapse or restore the overlay. Collapsing keeps Auto running. Closing the overlay stops Auto and hides it for the current craft. Use `/craftpivot` to reopen.
+
+In **Appearance**, choose Dalamud blue, Iris, Ember or Sea glass. Preview your changes using the quality slider. Name custom themes, reset individual colours, and exchange themes with CC Daily Goal and Workshoppa using the clipboard. Save commits the palette and library. Cancel or close discards pending edits. The progress tracks move from red through gold to green near the target and turn pink on completion.
+
+## Activity and performance
+
+Open **Stats** or `/craftpivot perf`. Session and All time show active manual and Auto duration, confirmed outcomes, maximum and average quality, steps, Stellar actions, delineations and solver cost. Select one recipe or all recipes. Performance compares up to the latest ten full successful crafts with the previous ten in a rolling 20-craft session sample. Use **Copy report** to copy the selected view. Ctrl+click **Reset session** clears the current session and trends for all recipes. Lifetime totals and condition learning are retained.
+
+Counts start with this update. Craft Pivot tracks standard synthesis windows that it can read. A closed window without a visible terminal state counts as unconfirmed. Trial results are separate. Active time includes observed trial time, ignores gaps over two seconds between samples and stops counting after 30 seconds without an action or resource change. Solver costs cover completed planning jobs observed before the next snapshot. Results are local to the installation and include all characters. Background checkpoints merge new activity into `activity-totals.json` approximately every 30 seconds and flush on unload.
 
 ## Condition statistics
 

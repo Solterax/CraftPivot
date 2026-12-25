@@ -1,0 +1,250 @@
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+
+namespace CraftPivot;
+
+public sealed partial class Plugin
+{
+    private bool? nextCollapsed;
+    private bool dismissed;
+    private static readonly string VersionText = "v" + typeof(Plugin).Assembly.GetName().Version!.ToString(3);
+    private Theme savedTheme;
+    private Theme? draft;
+    private Theme Colours => draft ?? savedTheme;
+    private Vector4 Gold => Colours[Tone.Reward];
+    private Vector4 Ink => Colours[Tone.Text];
+    private Vector4 Muted => Colours[Tone.Muted];
+    private Vector4 Good => Colours[Tone.Met];
+    private Vector4 Bad => Colours[Tone.Remaining];
+
+    private static readonly (ImGuiCol Key, Tone Value)[] Palette =
+    [
+        (ImGuiCol.ChildBg, Tone.Surface),(ImGuiCol.CheckMark,Tone.Reward),(ImGuiCol.SliderGrab,Tone.Reward),(ImGuiCol.SliderGrabActive,Tone.Streak),
+        (ImGuiCol.TableHeaderBg,Tone.Button),(ImGuiCol.TableBorderLight,Tone.Divider),(ImGuiCol.TableBorderStrong,Tone.Divider),
+        (ImGuiCol.WindowBg, Tone.Surface), (ImGuiCol.PopupBg, Tone.Surface),
+        (ImGuiCol.TitleBg, Tone.Bar), (ImGuiCol.TitleBgActive, Tone.Bar), (ImGuiCol.TitleBgCollapsed, Tone.Bar),
+        (ImGuiCol.Text, Tone.Text), (ImGuiCol.TextDisabled, Tone.Muted),
+        (ImGuiCol.Button, Tone.Button), (ImGuiCol.ButtonHovered, Tone.Hover), (ImGuiCol.ButtonActive, Tone.Bar),
+        (ImGuiCol.FrameBg, Tone.Button), (ImGuiCol.FrameBgHovered, Tone.Hover), (ImGuiCol.FrameBgActive, Tone.Bar),
+        (ImGuiCol.Header, Tone.Bar), (ImGuiCol.HeaderHovered, Tone.Hover), (ImGuiCol.HeaderActive, Tone.Bar),
+        (ImGuiCol.Border, Tone.Divider), (ImGuiCol.Separator, Tone.Divider)
+    ];
+
+    private static void PushPalette(Theme theme)
+    {
+        foreach (var (key, tone) in Palette) ImGui.PushStyleColor(key, theme[tone]);
+    }
+
+    private bool Button(string label, bool small = false)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Text, Colours[Tone.Controls]);
+        try { return small ? ImGui.SmallButton(label) : ImGui.Button(label); }
+        finally { ImGui.PopStyleColor(); }
+    }
+    private static float Unit => ImGui.GetFontSize();
+    private static float Width => ImGui.GetContentRegionAvail().X;
+    private static void Right(float width)
+    {
+        if (ImGui.GetItemRectMax().X + ImGui.GetStyle().ItemSpacing.X <= ImGui.GetCursorScreenPos().X + Width - width)
+            ImGui.SameLine();
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Math.Max(0, Width - width));
+    }
+
+    private static void Pair(string left, string right, Vector4 a, Vector4 b)
+    {
+        ImGui.TextColored(a, left);
+        Right(ImGui.CalcTextSize(right).X);
+        ImGui.TextColored(b, right);
+    }
+
+    private void Bar(int current, int target)
+    {
+        var (fraction, color) = GoalBar.Style(current, target, Colours);
+        var pos = ImGui.GetCursorScreenPos();
+        var size = new Vector2(Width, MathF.Round(Unit * .48f));
+        var draw = ImGui.GetWindowDrawList();
+        draw.AddRectFilled(pos, pos + size, ImGui.GetColorU32(Colours[Tone.Track]), 2);
+        if (fraction > 0) draw.AddRectFilled(pos, pos + new Vector2(size.X * fraction, size.Y), ImGui.GetColorU32(color), 2);
+        ImGui.Dummy(size);
+    }
+
+    private static void Divider()
+    {
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+    }
+
+    private bool ToolIcon(bool gear)
+    {
+        var size = ImGui.GetFrameHeight();
+        var origin = ImGui.GetCursorScreenPos();
+        var hit = ImGui.InvisibleButton(gear ? "##settings" : "##history", new Vector2(size));
+        var hover = ImGui.IsItemHovered();
+        if (hover) ImGui.SetTooltip(gear ? "Settings" : "Condition statistics");
+        var d = ImGui.GetWindowDrawList();
+        var mid = origin + new Vector2(size / 2);
+        var col = ImGui.GetColorU32(hover ? Ink : Muted);
+        var line = MathF.Max(1.3f, size * .055f);
+        d.AddCircle(mid, size * (gear ? .20f : .26f), col, 24, line);
+        if (gear)
+        {
+            d.AddCircleFilled(mid, size * .066f, col);
+            for (var i = 0; i < 8; i++)
+            {
+                var dir = new Vector2(MathF.Cos(i * MathF.PI / 4), MathF.Sin(i * MathF.PI / 4)) * size;
+                d.AddLine(mid + dir * .18f, mid + dir * .29f, col, line * 1.65f);
+            }
+        }
+        else
+        {
+            d.AddLine(mid, mid - new Vector2(0, size * .17f), col, line);
+            d.AddLine(mid, mid + new Vector2(size * .12f, size * .07f), col, line);
+        }
+        return hit;
+    }
+    private void Gauge(string name, int value, int target)
+    {
+        if (target <= 0) return;
+        Pair($"{name}   {value:N0} / {target:N0}", value >= target ? "Complete" : $"{100d * value / target:F1}%", Ink, value >= target ? Good : Bad);
+        Bar(value, target);
+    }
+    private void Windows(long now)
+    {
+        float s = Unit;
+        PushPalette(Colours);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(s, s * .78f));
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(s * .55f, s * .4f));
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(s * .42f, s * .44f));
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, s * .26f);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, s * .46f);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowTitleAlign, new Vector2(0, .5f));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 1f);
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 0f);
+        var style = ImGui.GetStyle();
+        var side = style.WindowMenuButtonPosition;
+        style.WindowMenuButtonPosition = ImGuiDir.Left;
+        try
+        {
+            Statistics();
+            if (auto.Running || settings || active && config.AutoShow && !dismissed) DrawOverlay(now);
+            if (draft != null) DrawAppearance(draft);
+        }
+        finally
+        {
+            style.WindowMenuButtonPosition = side;
+            ImGui.PopStyleVar(8); ImGui.PopStyleColor(Palette.Length);
+        }
+    }
+
+    private void DrawOverlay(long now)
+    {
+        var visible = true;
+        var viewport = ImGui.GetMainViewport().WorkSize;
+        float width = Math.Min(viewport.X * .97f, Unit * 29);
+        ImGui.SetNextWindowSizeConstraints(new Vector2(width, 0), new Vector2(width, viewport.Y * .95f));
+        ImGui.SetNextWindowBgAlpha(1);
+        if (nextCollapsed is bool collapse) { ImGui.SetNextWindowCollapsed(collapse, ImGuiCond.Always); nextCollapsed = null; }
+        ImGui.PushStyleColor(ImGuiCol.Text, Colours[Tone.Heading]);
+        bool show = ImGui.Begin("Craft Pivot###Craft Pivot", ref visible, ImGuiWindowFlags.AlwaysAutoResize);
+        ImGui.PopStyleColor();
+        try
+        {
+            var offset = ImGui.GetMousePos() - ImGui.GetWindowPos();
+            if (ImGui.IsWindowHovered() && ImGui.IsMouseClicked(ImGuiMouseButton.Right) && offset.Y >= 0 && offset.Y < ImGui.GetFrameHeight())
+                nextCollapsed = !ImGui.IsWindowCollapsed();
+            if (!visible) { auto.Stop(); dismissed = true; settings = false; return; }
+            if (!show) return;
+            if (snapshot is { } x) Advice(x.R, x.S);
+            else ImGui.TextDisabled(active ? "Waiting for craft data..." : "Start a synthesis to see your next action.");
+            Divider();
+            if (auto.Running)
+            {
+                if (Button("Stop Auto")) auto.Stop();
+            }
+            else
+            {
+                bool ready = snapshot != null && pending is { IsCompletedSuccessfully: true, Result: not null };
+                ImGui.BeginDisabled(!ready);
+                if (Button("Start Auto") && snapshot is { } input) auto.Start(input.S.Step, now);
+                ImGui.EndDisabled();
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Use the suggested actions for this craft only.");
+            }
+            ImGui.SameLine();
+            if (ToolIcon(true)) settings = !settings;
+            ImGui.SameLine();
+            if (ToolIcon(false)) { if (showStats) showStats = false; else OpenStats(); }
+            ImGui.SameLine();
+            if (Button("Stats")) OpenStats(1);
+            Right(ImGui.CalcTextSize(auto.Running ? "Auto active" : VersionText).X);
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(auto.Running ? Good : Muted, auto.Running ? "Auto active" : VersionText);
+            if (auto.Message.Length > 0) ImGui.TextWrapped(auto.Message);
+            if (settings) DrawSettings();
+            if (pending is { IsCompletedSuccessfully: true, Result: { } plan } && plan.Moves.Length > 1 && ImGui.TreeNode("Projected rotation"))
+            {
+                ImGui.TextDisabled("Unknown steps assume Normal.");
+                if (ImGui.BeginChild("rotation", new Vector2(0, Math.Min(10, plan.Moves.Length) * ImGui.GetTextLineHeightWithSpacing()), false))
+                    for (int i = 0; i < plan.Moves.Length; i++) ImGui.TextUnformatted($"{i + 1,2}   {Solver.Name(plan.Moves[i])}");
+                ImGui.EndChild();
+                ImGui.TreePop();
+            }
+        }
+        finally { ImGui.End(); }
+    }
+
+    private void DrawSettings()
+    {
+        Divider();
+        ImGui.TextColored(Gold, "Settings");
+        Right(ImGui.CalcTextSize("Appearance").X + ImGui.GetStyle().FramePadding.X * 2);
+        if (Button("Appearance")) OpenAppearance();
+        bool edit = ImGui.Checkbox("Show during synthesis", ref config.AutoShow);
+        edit |= ImGui.Checkbox("Learn from observed conditions", ref config.Learn);
+        edit |= ImGui.Checkbox("Use Crafter's Delineations", ref config.Delineations);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("One per specialist action. Auto can spend up to five per craft.");
+        if (config.Delineations) ImGui.TextColored(Colours[Tone.Streak], "Auto may spend up to 5 per craft.");
+        ImGui.SetNextItemWidth(Unit * 11);
+        edit |= ImGui.SliderInt("Quality target", ref config.Target, 0, 100, "%d%%", ImGuiSliderFlags.AlwaysClamp);
+        ImGui.TextDisabled("Uses per craft   ·   0 disables");
+        ImGui.SetNextItemWidth(Unit * 11);
+        edit |= ImGui.SliderInt("Material Miracle", ref config.Miracle, 0, 5, "%d", ImGuiSliderFlags.AlwaysClamp);
+        ImGui.SetNextItemWidth(Unit * 11);
+        edit |= ImGui.SliderInt("Stellar Steady Hand", ref config.Steady, 0, 5, "%d", ImGuiSliderFlags.AlwaysClamp);
+        if (edit) { auto.Stop(); Stop(); pi.SavePluginConfig(config); }
+    }
+
+    private void Advice(RecipeStats r, State s)
+    {
+        var plan = pending is { IsCompletedSuccessfully: true } ? pending.Result : null;
+        var status = pending == null || !pending.IsCompleted ? "Recalculating..." : "No reliable finish found";
+        Pair(plan == null ? status : Solver.Name(plan.Moves[0]), $"Step {s.Step}   ·   {s.Condition}", Gold, Colours[Tone.Streak]);
+        Pair($"{s.Cp} CP   ·   {s.D} durability", $"Inner Quiet {s.IQ}", Muted, Muted);
+        Divider();
+        Gauge("Progress", s.P, r.Goal);
+        Gauge("Quality", s.Q, r.Target);
+        if (plan != null)
+        {
+            var next = plan.Moves[0];
+            if (Specialist.CostsItem(next)) ImGui.TextColored(Colours[Tone.Streak], "Consumes 1 Crafter's Delineation");
+            if (next is Move.Miracle or Move.CarefulObservation) ImGui.TextDisabled("Recheck after the condition changes.");
+            else if (plan.Moves[^1] == Move.Miracle) ImGui.TextDisabled("Preview ends at Material Miracle.");
+            else if (r.Target > 0) Pair($"Forecast   {Math.Min(plan.End.Q, r.Target):N0} quality", $"{plan.Moves.Length} actions", plan.End.Q >= r.Target ? Good : Bad, Muted);
+            if (s.Combo != Move.None)
+            {
+                bool keep = s.Combo == Move.Touch ? next is Move.Standard or Move.Refined : next == Move.Advanced;
+                ImGui.TextDisabled(keep ? "Continue the touch combo." : "Break the touch combo.");
+            }
+            if (plan.Alternative != null) ImGui.TextWrapped(plan.Alternative);
+        }
+        if (currentOdds is { } rates) Pair("Next step", $"Good {rates[1]:P1}   ·   Excellent {rates[2]:P1}", Muted, Muted);
+        if (config.Delineations) Pair("Delineations", $"{s.Special.Stock} available", Ink, Muted);
+        if (seconds > 0 || miracleCharges > 0 || miracles.Used > 0) Pair("Material Miracle", $"{s.Miracles} usable / {miracleCharges} left   ·   {seconds}s", Ink, Muted);
+        if (s.Steady > 0 || steadyCharges > 0 || steady.Used > 0) Pair("Stellar Steady Hand", $"{s.Charges} usable / {steadyCharges} left   ·   {s.Steady} steps", Ink, Muted);
+        if (recipeId == 37987 && (!Resin.Matches(r) || config.Miracle != 1))
+        {
+            ImGui.TextDisabled("General solver   ·   Resin preset unavailable");
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Requires 315 base progress, 305 base quality, 776 CP, enhanced Good, 100% target and 1 Miracle.");
+        }
+    }
+}

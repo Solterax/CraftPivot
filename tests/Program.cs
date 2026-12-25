@@ -83,4 +83,5 @@ gate.Start(12, 0);
 gate.Stop();
 Check(!gate.Ready(burst, 100), "manual stop");
 ConditionChecks.Run(Check);
+ActivityChecks.Run(Check);
 Console.WriteLine($"{count} checks passed.");
