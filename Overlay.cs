@@ -263,7 +263,18 @@ public sealed partial class Plugin
         bool edit = ImGui.Checkbox("Show in crafting logs and during synthesis", ref config.AutoShow);
         edit |= ImGui.Checkbox("Learn from observed conditions", ref config.Learn);
         edit |= ImGui.Checkbox("Expanded expert search (experimental)", ref config.ExperimentalExpertSearch);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Compares five strategies on high-minimum expert crafts. Takes more time and may spend more delineations. Try Trial Synthesis first.");
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("The five strategies focus on progress, Inner Quiet,\n" +
+                "saving durability, using favorable conditions\n" +
+                "or saving delineations.\n\n" +
+                "Leave this off to use the specialist strategy\n" +
+                "for Crumbling Aqueduct Resin.");
+        ImGui.PushTextWrapPos(0);
+        try
+        {
+            ImGui.TextDisabled("Compares five strategies to reach the required quality on difficult expert recipes. Each suggestion takes longer and may not improve your success rate.");
+        }
+        finally { ImGui.PopTextWrapPos(); }
         edit |= ImGui.Checkbox("Use Crafter's Delineations", ref config.Delineations);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("One per specialist action. Auto can spend up to five per craft.");
         if (config.Delineations) ImGui.TextColored(Colours[Tone.Streak], "Auto may spend up to 5 per craft.");
