@@ -61,7 +61,6 @@ public sealed unsafe partial class Plugin
     {
         if (s.Step == 1 && tracking == null)
         {
-            showResult = false;
             tracking = new(id, r, s, minimum);
             editRecipe = id;
             startingQuality = s.Q;
@@ -242,7 +241,18 @@ public sealed unsafe partial class Plugin
     {
         if (macro is not { } m || m.Input.Id != craft.Id) return;
         resultSnapshot = (m.Input.Name, craft, m.Replay(craft.Stats, craft.Start, craft.Conditions));
-        showResult = true;
+        showResult = !config.NeverShowRaphaelResult;
+    }
+
+    private void ResultVisibility(string label)
+    {
+        if (ImGui.Checkbox(label, ref config.NeverShowRaphaelResult))
+        {
+            showResult = !config.NeverShowRaphaelResult && resultSnapshot != null;
+            pi.SavePluginConfig(config);
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Hide the result window for all crafts. Change this in Craft Pivot settings. Comparisons still run.");
     }
 
     private void ResultWindow()
@@ -278,6 +288,8 @@ public sealed unsafe partial class Plugin
                 ImGui.TextColored(difference == 0 ? Muted : difference > 0 ? Good : Gold,
                     difference == 0 ? "Same quality" : difference > 0 ? $"You led by {difference:N0} quality" : $"Raphael led by {-difference:N0} quality");
             }
+            Divider();
+            ResultVisibility("Never show");
         }
         finally { ImGui.End(); }
     }

@@ -19,6 +19,7 @@ public class Config : IPluginConfiguration
     public bool UseSupplies, AutoOnStart;
     public uint Food, Medicine;
     public bool AutoRaphael;
+    public bool NeverShowRaphaelResult;
     public bool PreferRaphael = true;
     public int TimingMode;
     public int IntervalMs = 2500;

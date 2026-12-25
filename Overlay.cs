@@ -275,6 +275,7 @@ public sealed partial class Plugin
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Runs the local raphael-cli.exe in the background.");
         edit |= ImGui.Checkbox("Prefer guaranteed Raphael rotations", ref config.PreferRaphael);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Uses a generated rotation only when all modeled conditions reach the quality target and finish. Otherwise solves live.");
+        ResultVisibility("Never show Raphael results");
         config.TimingMode = Math.Clamp(config.TimingMode, 0, Timing.Modes.Length - 1);
         ImGui.SetNextItemWidth(Unit * 11);
         if (ImGui.BeginCombo("Auto timing", Timing.Modes[config.TimingMode]))
