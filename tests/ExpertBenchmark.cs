@@ -23,6 +23,7 @@ static class ExpertBenchmark
         int maxDegree = 3, string? csvPath = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
+        if (count > (newOnly ? 2000 : 1000)) throw new ArgumentOutOfRangeException(nameof(count), "Limit runs to 2,000 total attempts.");
         var book = new ConditionBook([]);
         var row = book.Find(Recipe, Macro.Input.Name, Flags, true, true);
         // Aggregate transitions from two trial syntheses, blended with the expert prior.
@@ -81,6 +82,8 @@ static class ExpertBenchmark
         var start = Stopwatch.GetTimestamp();
         int streak = 0, longest = 0;
         var random = new Random(seed);
+        var actions = new Random(seed ^ 0x3769a234);
+        var risk = new ExpertRisk(Minimum);
         State s = new(1, 0, 0, Stats.Durability, Stats.MaxCp, CanFree: true);
         Result End(Outcome outcome) => new(outcome, Math.Min(s.Q, Stats.Target), s.Step - 1,
             s.P, s.Cp, s.D, longest, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
@@ -89,7 +92,7 @@ static class ExpertBenchmark
         {
             var rates = odds[(int)s.Condition];
             var plan = ReliableRotation.Check(Macro, Recipe, Stats, s, Flags, true);
-            if (plan == null && expert) plan = Expert.PlanStep(Stats, s, Minimum, rates, rates, tail, streak);
+            if (plan == null && expert) plan = Expert.PlanStep(Stats, s, Minimum, rates, rates, tail, streak, transitions: odds);
             else if (plan == null)
             {
                 plan = Solver.Solve(Stats, s, previous: tail);
@@ -100,7 +103,21 @@ static class ExpertBenchmark
             }
             if (plan == null) return End(Outcome.Stalled);
             var skill = Solver.Skills[(int)plan.Moves[0] - 1];
-            if (!Solver.Advance(Stats, s, skill, out var next, replay: plan.FromRaphael))
+            if (skill.Id == FinalAppraisal)
+            {
+                if (!plan.Recheck || !risk.Allowed(Stats, s, skill.Id))
+                    throw new InvalidOperationException("Invalid Final Appraisal");
+                s = ExpertRisk.WithAppraisal(s);
+                tail = null;
+                continue;
+            }
+            double rollAction = actions.NextDouble();
+            State next = default;
+            bool valid = ExpertRisk.Risk(skill.Id)
+                ? plan.Recheck && risk.Allowed(Stats, s, skill.Id) &&
+                  risk.Apply(Stats, s, skill.Id, rollAction, out next, out var needsBuff) && !needsBuff
+                : Solver.Advance(Stats, s, skill, out next, replay: plan.FromRaphael);
+            if (!valid)
                 throw new InvalidOperationException($"Illegal {skill.Name} at seed {seed}, step {s.Step}");
             if (!Completion.Allowed(Stats, next, Minimum)) return End(Outcome.Blocked);
             int observed = Expert.CountWaits(s, next, streak);

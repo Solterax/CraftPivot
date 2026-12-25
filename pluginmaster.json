@@ -3,7 +3,7 @@
     "Author": "Solterax",
     "Name": "Craft Pivot",
     "InternalName": "CraftPivot",
-    "AssemblyVersion": "0.9.0.0",
+    "AssemblyVersion": "0.10.0.0",
     "Description": "Start Crafting supports a repeat count and saved inventory food and medicine. Compare a local Raphael CLI macro in /craftpivot raphael and choose fastest, custom or macro timing. Open a normal or Cosmic recipe to preview it. Use next step executes one suggestion during synthesis. Compares touch combos with condition opportunities and lets you cap each Stellar action per craft. Use /craftpivot for settings and Appearance, /craftpivot stats for conditions and activity, or /craftpivot perf for performance. Specialist delineation spending is opt-in. Experimental estimates. Start Auto for one craft or follow suggestions manually. Use /craftpivot stop to stop.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/Solterax/CraftPivot",
@@ -19,9 +19,9 @@
     "LoadPriority": 0,
     "Punchline": "Recalculate crafting rotations after every step, including Cosmic Exploration.",
     "AcceptsFeedback": true,
-    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.9.0/CraftPivot-plugin.zip",
-    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.9.0/CraftPivot-plugin.zip",
-    "LastUpdate": "1798194204",
-    "Changelog": "Add an expert recipe planner with condition-aware setup, progress reserves and buffed finishing options. Crumbling Aqueduct Resin remains experimental. Only 1,741 of 20,000 offline attempts cleared the minimum without specialist or duty actions. Use Trial Synthesis."
+    "Changelog": "Use calculated risks and 32 paired simulations for demanding high-minimum expert recipes. Auto can now use Rapid Synthesis, Hasty Touch, Daring Touch and Final Appraisal. Crumbling Aqueduct Resin cleared the minimum in 1,101 of 2,000 offline attempts without specialist or duty actions. Try Trial Synthesis first.",
+    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.10.0/CraftPivot-plugin.zip",
+    "LastUpdate": "1798194726",
+    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.10.0/CraftPivot-plugin.zip"
   }
 ]

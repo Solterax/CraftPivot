@@ -64,6 +64,10 @@ sealed class AutoGate
                 if (s.Step == step && (s.Special.Stock >= stock || sent == Move.HeartAndSoul && !s.Heart ||
                     sent == Move.QuickInnovation && s.Inn == 0)) return false;
             }
+            else if (sent == Move.FinalAppraisal)
+            {
+                if (s.Step == step && s.Appraisal == 0) return false;
+            }
             else if (sent == Move.Miracle)
             {
                 if (s.Step == step && !s.MiracleActive) return false;

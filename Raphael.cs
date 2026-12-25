@@ -7,7 +7,7 @@ static class Timing
 {
     internal static readonly string[] Modes = ["Fastest", "Custom interval", "Macro timing"];
     internal static int Seconds(Move move) => move is Move.Waste or Move.WasteII or Move.Veneration
-        or Move.Strides or Move.Innovation or Move.Manipulation or Move.Steady ? 2 : 3;
+        or Move.Strides or Move.Innovation or Move.Manipulation or Move.Steady or Move.FinalAppraisal ? 2 : 3;
     internal static int Delay(Move move, int mode, int ms) => mode switch
     {
         1 => Math.Clamp(ms, 0, 10000),

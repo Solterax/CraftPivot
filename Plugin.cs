@@ -280,6 +280,9 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                         lastExpertStep = input.S;
                     }
                     int waits = observeRun;
+                    var transitions = expert && !resin && ExpertRisk.Eligible(input.R, input.S, required)
+                        ? ConditionBook.All.Select(c => c == input.S.Condition ? odds : book.Read(live!, 0, (int)c, false, config.Learn).Used).ToArray()
+                        : null;
                     var measure = measurement = new Measurement();
                     pending = Task.Run(() =>
                     {
@@ -290,7 +293,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                         if (result == null && expert)
                         {
                             measure.Stage = "Planning expert craft";
-                            result = Expert.PlanStep(input.R, input.S, required, odds, rerollOdds, tail, waits, token, resin);
+                            result = Expert.PlanStep(input.R, input.S, required, odds, rerollOdds, tail, waits, token, resin, transitions);
                         }
                         else if (result == null)
                         {

@@ -17,7 +17,7 @@ A live crafting advisor for Dalamud API 15. Install Craft Pivot from [Solterax's
 - Read the highlighted next action. Expand Projected rotation to see the rest of the estimate. The next live snapshot supersedes the estimate even when you use a different action.
 - Set separate per-craft recommendation limits for Material Miracle and Stellar Steady Hand. Each slider is shown only during an active Cosmic mission with the corresponding duty action equipped and charged. Each defaults to one. Zero disables recommendations. Available uses are capped by current charges. Spending is counted from observed charge decreases, including manual uses. Reloading mid-craft loses the earlier count. Limits reset each craft even when the mission shares charges across crafts.
 - The solver tries lower Steady Hand budgets first. It saves charges when it can already meet the target. In the general solver, Miracle is a timed opportunity, recommended on a Normal step after the opener with at least five projected actions left, below target and outside a combo, Great Strides or Muscle Memory. Recheck after using it.
-- Centered can show a separate optional gamble with quality estimates for both outcomes. The main plan only uses uncertain actions under Stellar Steady Hand.
+- Centered can show a separate optional gamble with quality estimates for both outcomes. Demanding expert recipes can also use uncertain actions directly, including in Auto. The overlay shows their success chance.
 
 ## Raphael and Auto timing
 
@@ -63,11 +63,13 @@ Enable **Use Crafter's Delineations** in `/craftpivot` to allow specialist advic
 
 The expert planner evaluates the likely response to the next condition, reserves progress resources and looks for buffed Byregot's Blessing finishes. It keeps a passing route when available. On demanding high-minimum recipes, the overlay labels the early progress reserve separately from a quality forecast. Only the next action is intended for use before replanning. The setup policy stops adding speculative Observes after four in a row. A separate finishing combo can still use Observe. A missed personal target allows completion. A recipe's mandatory minimum still applies.
 
-**Crumbling Aqueduct Resin is experimental. Use Trial Synthesis.** Of 20,000 simulated attempts, 1,741 finished at or above the 31,500 minimum (8.705%) and 1,704 finished at 31,520 (8.520%). The remaining 18,259 stopped without a legal finish. Mean length was 50.99 actions. The longest Observe streak was five.
+Demanding expert recipes with a high mandatory minimum use Reflect and condition-dependent risk rules. When the rule differs from the original recommendation, the solver compares them using 32 paired simulations after the opener. It checks both success and failure before recommending Rapid Synthesis, Hasty Touch or Daring Touch. Auto can execute these actions, and a miss still costs durability. Final Appraisal is confirmed separately before replanning. Available or active Cosmic skills retain their dedicated handling.
+
+**Crumbling Aqueduct Resin is experimental. Use Trial Synthesis.** Of 2,000 simulated attempts, 1,101 finished at or above the 31,500 minimum (55.05%) and 1,082 finished at 31,520 (54.10%). The other 899 stalled. Mean length was 55.71 steps. Version 0.9.0 completed 150 attempts on the same condition seeds.
 
 The simulation starts at zero quality with 5,953 craftsmanship, 5,605 control, 791 CP and enhanced Good. It uses no specialist or duty actions. It samples a fixed distribution derived from the expert prior and 51 observed transitions from two trial crafts. The solver receives the same distribution. This measures performance under that model only. Live rates may differ. The benchmark checks the cached Raphael macro before each decision.
 
-Run `dotnet run -c Release --project tests -- expert 20000 100000 new 6 results.csv` for seeds 100000 through 119999. Replace `new` with `both` for a matched baseline.
+Run `dotnet run -c Release --project tests -- expert 2000 100000 new 6 results.csv` for seeds 100000 through 101999. For a comparison with the original pre-expert solver, use `expert 1000 100000 both 6 results.csv`. The benchmark limits each run to 2,000 total attempts.
 
 ## Archaeological Extraction Resin
 

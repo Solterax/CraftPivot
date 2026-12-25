@@ -1,14 +1,14 @@
 namespace CraftPivot;
 
 enum Condition { Normal, Good, Excellent, Poor, Centered, Sturdy, Pliant, Malleable, Primed, GoodOmen, Robust }
-enum Move { None, Basic, Careful, Groundwork, PrudentSynth, Intensive, Muscle, Rapid, Reflect, Touch, Standard, Advanced, Refined, Precise, Prep, Prudent, Finesse, Blessing, Delicate, Hasty, Daring, Innovation, Strides, Veneration, Mend, FullMend, Manipulation, Waste, WasteII, Observe, Perfection, Steady, Miracle, Tricks, Eye, CarefulObservation, HeartAndSoul, QuickInnovation }
+enum Move { None, Basic, Careful, Groundwork, PrudentSynth, Intensive, Muscle, Rapid, Reflect, Touch, Standard, Advanced, Refined, Precise, Prep, Prudent, Finesse, Blessing, Delicate, Hasty, Daring, Innovation, Strides, Veneration, Mend, FullMend, Manipulation, Waste, WasteII, Observe, Perfection, Steady, Miracle, Tricks, Eye, CarefulObservation, HeartAndSoul, QuickInnovation, FinalAppraisal }
 readonly record struct Skill(Move Id, string Name, int Level, int Cp, int Dur = 0, int Progress = 0, int Quality = 0);
 readonly record struct RecipeStats(int Level, int BaseP, int BaseQ, int Goal, int Target, int Durability, int MaxCp, bool EnhancedGood, bool Manip, bool Eye = false);
 record struct State(int Step, int P, int Q, int D, int Cp, Condition Condition = Condition.Normal,
     int IQ = 0, Move Combo = Move.None, int Inn = 0, int GS = 0, int Ven = 0, int MM = 0,
     int Waste = 0, int Manip = 0, int Appraisal = 0, bool Free = false, bool CanFree = false,
     int Steady = 0, int Charges = 0, bool Expedience = false, bool Heart = false, int Miracles = 0, bool MiracleActive = false, Specialist Special = default);
-record Plan(Move[] Moves, State End, string? Alternative = null, bool FromRaphael = false, bool ProgressReserve = false);
+record Plan(Move[] Moves, State End, string? Alternative = null, bool FromRaphael = false, bool ProgressReserve = false, bool Recheck = false);
 
 static class Solver
 {
@@ -31,7 +31,7 @@ static class Solver
         new(Move.Steady,"Stellar Steady Hand",90,0), new(Move.Miracle,"Material Miracle",90,0),
         new(Move.Tricks,"Tricks of the Trade",13,0), new(Move.Eye,"Trained Eye",80,250),
         new(Move.CarefulObservation,"Careful Observation",55,0), new(Move.HeartAndSoul,"Heart and Soul",86,0),
-        new(Move.QuickInnovation,"Quick Innovation",96,0)
+        new(Move.QuickInnovation,"Quick Innovation",96,0), new(Move.FinalAppraisal,"Final Appraisal",42,1)
     ];
     public static string Name(Move m) => Skills[(int)m - 1].Name;
     public static bool Advance(RecipeStats r, State s, Skill a, out State n, bool replay = false)
@@ -53,7 +53,7 @@ static class Solver
             Move.Manipulation => !r.Manip || !replay && s.Manip > 1,
             Move.Perfection => !s.CanFree || s.Free,
             Move.Steady => s.Steady > 0 || s.Charges == 0,
-            Move.Miracle or Move.CarefulObservation or Move.HeartAndSoul or Move.QuickInnovation => true, // Timed, handled by the live policy.
+            Move.Miracle or Move.CarefulObservation or Move.HeartAndSoul or Move.QuickInnovation or Move.FinalAppraisal => true, // Timed, handled by the live policy.
             _ when replay => false,
             Move.Mend or Move.FullMend => s.D >= r.Durability,
             Move.Waste or Move.WasteII => s.Waste > 1,

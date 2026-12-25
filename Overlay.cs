@@ -352,7 +352,10 @@ public sealed partial class Plugin
             if (plan.FromRaphael) ImGui.TextColored(Good, "Raphael   ·   Target guaranteed in simulation");
             var next = plan.Moves[0];
             if (Specialist.CostsItem(next)) ImGui.TextColored(Colours[Tone.Streak], "Consumes 1 Crafter's Delineation");
-            if (next is Move.Miracle or Move.CarefulObservation) ImGui.TextDisabled("Recheck after the condition changes.");
+            if (plan.Recheck && ExpertRisk.Risk(next))
+                ImGui.TextColored(Colours[Tone.Streak], $"Success chance {ExpertRisk.Chance(s, next):P0}   ·   Recheck after action");
+            else if (plan.Recheck) ImGui.TextDisabled("Rechecking after this action.");
+            else if (next is Move.Miracle or Move.CarefulObservation) ImGui.TextDisabled("Recheck after the condition changes.");
             else if (plan.Moves[^1] == Move.Miracle) ImGui.TextDisabled("Preview ends at Material Miracle.");
             else if (plan.ProgressReserve) ImGui.TextDisabled("Progress reserved. Rechecking quality each step.");
             else if (r.Target > 0) Pair($"Forecast   {Math.Min(plan.End.Q, r.Target):N0} quality", $"{plan.Moves.Length} actions", plan.End.Q >= r.Target ? Good : Bad, Muted);

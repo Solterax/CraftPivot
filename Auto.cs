@@ -51,6 +51,7 @@ public sealed unsafe partial class Plugin
             Move.CarefulObservation => 100395,
             Move.HeartAndSoul => 100419,
             Move.QuickInnovation => 100459,
+            Move.FinalAppraisal => 19012,
             _ => 0
         };
         if (id == 0 || move is Move.Steady or Move.Miracle || job == 8) return id;
@@ -120,6 +121,11 @@ public sealed unsafe partial class Plugin
         {
             if (x.S.Miracles < 1 || x.S.MiracleActive)
             { auto.Pause(x.S.MiracleActive ? "Material Miracle already active" : "No Material Miracle charge"); return; }
+        }
+        else if (move == Move.FinalAppraisal || ExpertRisk.Risk(move) && x.S.Steady == 0)
+        {
+            if (live?.Expert != true || !plan.Recheck || !new ExpertRisk(requiredQuality).Allowed(x.R, x.S, move))
+            { auto.Stop("Expert action no longer safe. Recheck the craft."); return; }
         }
         else if (!Solver.Advance(x.R, x.S, Solver.Skills[(int)move - 1], out var n, replay: plan.FromRaphael) ||
                 !Completion.Allowed(x.R, n, requiredQuality))

@@ -88,14 +88,18 @@ static class Expert
     }
 
     internal static Plan? PlanStep(RecipeStats r, State s, int minimum, double[] odds, double[] rerollOdds,
-        Move[]? previous, int waits, CancellationToken token = default, bool resin = false)
+        Move[]? previous, int waits, CancellationToken token = default, bool resin = false, double[][]? transitions = null)
     {
         token.ThrowIfCancellationRequested();
         // Very high mandatory quality demands multiple favorable conditions.
         // Save the wider search for the close or when a reserve cannot be proven.
-        if (minimum >= 70 * r.BaseQ && minimum >= .9 * r.Target && r.Goal >= 20 * r.BaseP &&
-            r.Level >= 98 && s.Charges == 0 && s.Steady == 0 && s.Miracles == 0 && !s.MiracleActive &&
-            !s.Heart && !resin)
+        if (!resin && ExpertRisk.Eligible(r, s, minimum))
+        {
+            var safe = PlanHardRecipe();
+            return transitions == null ? safe : new ExpertRisk(minimum).Improve(r, s, safe, transitions, token);
+        }
+
+        Plan? PlanHardRecipe()
         {
             var known = Solver.Replay(r, s, previous);
             if (known != null && known.End.Q >= minimum) return known;

@@ -51,6 +51,34 @@ static class ExpertChecks
             Expert.CountWaits(s, s with { Step = 13, Cp = 11, P = 100 }, 3) != 0)
             throw new Exception("Expert confused Observe and Careful Synthesis");
 
+        var risk = new ExpertRisk(31500);
+        var center = opener with { Step = 12, Condition = Condition.Centered, D = 20, Inn = 3, IQ = 4, Manip = 2 };
+        if (!risk.Apply(hard, center, Hasty, .9, out var miss, out _) || miss.Q != 0 || miss.IQ != 4 ||
+            miss.Expedience || miss.D != 15 || miss.Inn != 2 || miss.Step != 13)
+            throw new Exception("Miss failed to consume resources and advance the step");
+        if (!risk.Apply(hard, center, Hasty, .84, out var hit, out _) || !hit.Expedience || hit.IQ != 5 ||
+            !risk.Allowed(hard, hit, Daring) || risk.Allowed(hard, miss, Daring))
+            throw new Exception("Incorrect Hasty or Daring eligibility");
+        if (risk.Allowed(hard, center with { D = 10 }, Rapid) || risk.Allowed(hard, center with { Charges = 1 }, Rapid) ||
+            risk.Allowed(hard, center with { Miracles = 1 }, Rapid) || new ExpertRisk(0).Allowed(hard, center, Rapid))
+            throw new Exception("Risk action escaped eligibility checks");
+        var near = center with { P = 10000 };
+        if (risk.Allowed(hard, near, Rapid) || !risk.Allowed(hard, near, FinalAppraisal) ||
+            risk.Allowed(hard, near with { Cp = 0 }, FinalAppraisal) ||
+            !risk.Allowed(hard, near with { Appraisal = 5 }, Rapid) ||
+            !risk.Apply(hard, near, Rapid, .74, out var guarded, out var needsBuff) ||
+            !needsBuff || guarded.P != hard.Goal - 1 || guarded.Cp != near.Cp - 1)
+            throw new Exception("Rapid could complete before mandatory quality");
+        var gate = new AutoGate();
+        gate.Start(near.Step, 0);
+        gate.Sent(FinalAppraisal, 1);
+        if (gate.Ready(near, 100) || !gate.Ready(near with { Appraisal = 5 }, 200))
+            throw new Exception("Auto did not confirm the same-step buff");
+        var transitions = ConditionBook.All.Select(_ => odds).ToArray();
+        if (Expert.PlanStep(hard, opener, 31500, odds, odds, null, 0, transitions: transitions)?.Moves is not [Reflect])
+            throw new Exception("Hard expert recipe missed Reflect opener");
+        if (Expert.PlanStep(hard, last with { Q = 31500 }, 31500, odds, odds, [Basic], 0, transitions: transitions)?.Moves is not [Basic])
+            throw new Exception("Risk displaced a passing finish");
         var steady = s with { Steady = 1, Cp = 0 };
         var duty = Solver.Replay(r, steady, [Hasty, Basic])!;
         if (Expert.Choose(r, steady, duty, 200, odds, odds) != duty)
