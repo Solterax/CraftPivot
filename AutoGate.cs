@@ -1,0 +1,55 @@
+namespace CraftPivot;
+
+// Never retry an unacknowledged request. A normal action advances the step,
+// while Material Miracle must appear as an active status on the same step.
+sealed class AutoGate
+{
+    public bool Running { get; private set; }
+    public string Message { get; private set; } = "";
+    private int step;
+    private Move sent;
+    private long deadline;
+
+    public void Start(int current, long now)
+    {
+        Running = true;
+        step = current;
+        deadline = now + 10000;
+        sent = Move.None;
+        Message = "";
+    }
+
+    public void Stop(string reason = "")
+    {
+        Running = false;
+        Message = reason;
+    }
+
+    public void Sent(Move action, long now)
+    {
+        sent = action;
+        deadline = now + 8000;
+    }
+
+    public bool Ready(State s, long now)
+    {
+        if (!Running) return false;
+        if (now > deadline) { Stop("Auto stopped. No game confirmation or usable action."); return false; }
+        if (sent != Move.None)
+        {
+            if (sent == Move.Miracle)
+            {
+                if (s.Step == step && !s.MiracleActive) return false;
+            }
+            else
+            {
+                if (s.Step == step) return false;
+                step++;
+            }
+            sent = Move.None;
+            deadline = now + 10000;
+        }
+        if (s.Step != step) { Stop("Auto stopped. Unexpected step change."); return false; }
+        return true;
+    }
+}

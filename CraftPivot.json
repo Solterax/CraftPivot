@@ -3,7 +3,8 @@
   "Name": "Craft Pivot",
   "InternalName": "CraftPivot",
   "Punchline": "Recalculate crafting rotations after every step, including Cosmic Exploration.",
-  "Description": "Live next-action advice and a projected rotation. Compares touch combos with condition opportunities and lets you cap each Stellar action per craft. Use /craftpivot for settings. Experimental estimates, manual execution.",
+  "Description": "Live next-action advice and a projected rotation. Compares touch combos with condition opportunities and lets you cap each Stellar action per craft. Use /craftpivot for settings. Experimental estimates. Start Auto for one craft or follow suggestions manually. Use /craftpivot stop to stop.",
   "RepoUrl": "https://github.com/Solterax/CraftPivot",
   "Tags": ["crafting","solver","cosmic"]
 }
+

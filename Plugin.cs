@@ -21,7 +21,7 @@ public class Config : IPluginConfiguration
     public bool AutoShow = true;
 }
 
-public sealed unsafe class Plugin : IDalamudPlugin
+public sealed unsafe partial class Plugin : IDalamudPlugin
 {
     private readonly IDalamudPluginInterface pi;
     private readonly ICommandManager commands;
@@ -33,26 +33,26 @@ public sealed unsafe class Plugin : IDalamudPlugin
     private bool settings, active;
     private int recipeId, lastStep, miracleCharges, steadyCharges, seconds;
     private readonly Budget miracles = new(), steady = new();
-    private readonly Dictionary<uint,uint[]> ids = new();
+    private readonly Dictionary<uint, uint[]> ids = new();
     private (RecipeStats R, State S)? snapshot;
     private CancellationTokenSource? cancel;
     private Task<Plan?>? pending;
     private long nextRead, changed;
     private Move[]? previous;
     private int previousStep;
-    private static readonly uint[] Quests = [67979,68153,68132,68137,68147,67969,67974,68142];
+    private static readonly uint[] Quests = [67979, 68153, 68132, 68137, 68147, 67969, 67974, 68142];
 
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, IGameGui gui, IObjectTable objects,
         IDataManager data, IPluginLog log)
     {
-        this.pi=pi; this.commands=commands; this.gui=gui; this.objects=objects; this.data=data; this.log=log;
+        this.pi = pi; this.commands = commands; this.gui = gui; this.objects = objects; this.data = data; this.log = log;
         config = pi.GetPluginConfig() as Config ?? new();
-        commands.AddHandler("/craftpivot",new CommandInfo((_,_)=>settings=!settings){HelpMessage="Show Craft Pivot settings and advice."});
+        commands.AddHandler("/craftpivot", new CommandInfo((_, args) => { if (args.Trim().Equals("stop", StringComparison.OrdinalIgnoreCase)) auto.Stop(); else settings = !settings; }) { HelpMessage = "Show Craft Pivot settings and advice." });
         pi.UiBuilder.OpenConfigUi += Open;
         pi.UiBuilder.OpenMainUi += Open;
         pi.UiBuilder.Draw += Draw;
     }
-    private void Open() => settings=true;
+    private void Open() => settings = true;
     public void Dispose()
     {
         pi.UiBuilder.Draw -= Draw;
@@ -65,205 +65,226 @@ public sealed unsafe class Plugin : IDalamudPlugin
     {
         cancel?.Cancel();
         cancel?.Dispose();
-        cancel=null;
-        pending=null;
-        snapshot=null;
+        cancel = null;
+        pending = null;
+        snapshot = null;
     }
 
     private uint[] Actions(uint job)
     {
-        if (ids.TryGetValue(job,out var found)) return found;
-        var sheet=data.GetExcelSheet<CraftAction>();
-        uint[] rows=[100004,100411,100475];
-        var names=rows.Select(id=>sheet.GetRow(id).Name.ToString()).ToArray();
-        var result=new uint[3];
-        foreach(var row in sheet)
+        if (ids.TryGetValue(job, out var found)) return found;
+        var sheet = data.GetExcelSheet<CraftAction>();
+        uint[] rows = [100004, 100411, 100475];
+        var names = rows.Select(id => sheet.GetRow(id).Name.ToString()).ToArray();
+        var result = new uint[3];
+        foreach (var row in sheet)
         {
-            if (row.ClassJobCategory.RowId!=job+1) continue;
-            int index=Array.IndexOf(names,row.Name.ToString());
-            if(index>=0) result[index]=row.RowId;
+            if (row.ClassJobCategory.RowId != job + 1) continue;
+            int index = Array.IndexOf(names, row.Name.ToString());
+            if (index >= 0) result[index] = row.RowId;
         }
-        return ids[job]=result;
+        return ids[job] = result;
     }
 
-    private (RecipeStats,State)? Read()
+    private (RecipeStats, State)? Read()
     {
-        var player=objects.LocalPlayer;
-        var ui=(AddonSynthesis*)gui.GetAddonByName("Synthesis").Address;
-        if (ui==null || !ui->IsVisible || player==null)
+        var player = objects.LocalPlayer;
+        var ui = (AddonSynthesis*)gui.GetAddonByName("Synthesis").Address;
+        if (ui == null || !ui->IsVisible || player == null)
         {
-            active=false;
-            lastStep=recipeId=0;
+            active = false;
+            lastStep = recipeId = 0;
             return null;
         }
-        active=true;
-        var note=RecipeNote.Instance();
-        var ps=PlayerState.Instance();
-        var am=ActionManager.Instance();
-        uint job=player.ClassJob.RowId;
-        if (note==null || ps==null || am==null || job<8 || job>15 || ui->AtkValuesCount<=15 || ui->AtkValues==null) return null;
-        var v=ui->AtkValues;
-        int step=v[15].Int;
-        uint id=note->CraftingRecipeId!=0 ? note->CraftingRecipeId : note->ActiveCraftRecipeId;
-        if (id==0 || step<1 || v[7].Int<=0 || v[12].Int is <0 or >10 ||
-            !data.GetExcelSheet<Recipe>().TryGetRow(id,out var recipe)) return null;
-        if (recipeId!=id || step<lastStep)
+        active = true;
+        var note = RecipeNote.Instance();
+        var ps = PlayerState.Instance();
+        var am = ActionManager.Instance();
+        uint job = player.ClassJob.RowId;
+        if (note == null || ps == null || am == null || job < 8 || job > 15 || ui->AtkValuesCount <= 15 || ui->AtkValues == null) return null;
+        var v = ui->AtkValues;
+        int step = v[15].Int;
+        uint id = note->CraftingRecipeId != 0 ? note->CraftingRecipeId : note->ActiveCraftRecipeId;
+        if (id == 0 || step < 1 || v[7].Int <= 0 || v[12].Int is < 0 or > 10 ||
+            !data.GetExcelSheet<Recipe>().TryGetRow(id, out var recipe)) return null;
+        if (recipeId != id || step < lastStep)
         {
-            recipeId=(int)id;
+            auto.Stop();
+            recipeId = (int)id;
             miracles.Reset(); steady.Reset();
         }
-        lastStep=step;
-        var table=recipe.RecipeLevelTable.Value;
-        int level=player.Level;
-        if(recipe.Number==0 && level<100) table=data.GetExcelSheet<RecipeLevelTable>().First(t=>t.ClassJobLevel==level);
-        int goal=table.Difficulty*recipe.DifficultyFactor/100;
-        int quality=(int)((long)table.Quality*recipe.QualityFactor/100);
-        int durability=recipe.RecipeLevelTable.Value.Durability*recipe.DurabilityFactor/100;
-        if(goal<=v[5].Int || goal<=0 || durability<=0 || table.ProgressDivider==0 || table.QualityDivider==0) return null;
-        int target=Math.Max((int)recipe.RequiredQuality,quality*config.Target/100);
-        if (!recipe.CanHq && !recipe.ItemResult.Value.AlwaysCollectable && recipe.Number!=0) target=(int)recipe.RequiredQuality;
-        int Base(int stat,int div,int add,int mod) => (int)((stat*10.0/div+add)*(level<=table.ClassJobLevel ? mod/100.0 : 1));
-        var inv=InventoryManager.Instance();
-        var tool=inv==null ? null : inv->GetInventorySlot(InventoryType.EquippedItems,0);
-        bool enhanced=tool!=null && data.GetExcelSheet<Item>().TryGetRow(tool->ItemId,out var item) &&
-            item.LevelEquip is 90 or 100 && item.Rarity>=4;
-        var r=new RecipeStats(level,Base(ps->Attributes[70],table.ProgressDivider,2,table.ProgressModifier),
-            Base(ps->Attributes[71],table.QualityDivider,35,table.QualityModifier),goal,target,durability,
-            (int)player.MaxCp,enhanced,QuestManager.IsQuestComplete(Quests[job-8]),level>=table.ClassJobLevel+10 && !recipe.IsExpert && recipe.Number!=0);
-        if (r.BaseP<=0 || r.BaseQ<=0) return null;
-        var s=new State(step,v[5].Int,v[9].Int,v[7].Int,(int)player.CurrentCp,(Condition)v[12].Int);
-        seconds=0;
-        foreach(var b in player.StatusList)
+        lastStep = step;
+        var table = recipe.RecipeLevelTable.Value;
+        int level = player.Level;
+        if (recipe.Number == 0 && level < 100) table = data.GetExcelSheet<RecipeLevelTable>().First(t => t.ClassJobLevel == level);
+        int goal = table.Difficulty * recipe.DifficultyFactor / 100;
+        int quality = (int)((long)table.Quality * recipe.QualityFactor / 100);
+        int durability = recipe.RecipeLevelTable.Value.Durability * recipe.DurabilityFactor / 100;
+        if (goal <= v[5].Int || goal <= 0 || durability <= 0 || table.ProgressDivider == 0 || table.QualityDivider == 0) return null;
+        requiredQuality = (int)recipe.RequiredQuality;
+        int target = Math.Max((int)recipe.RequiredQuality, quality * config.Target / 100);
+        if (!recipe.CanHq && !recipe.ItemResult.Value.AlwaysCollectable && recipe.Number != 0) target = (int)recipe.RequiredQuality;
+        int Base(int stat, int div, int add, int mod) => (int)((stat * 10.0 / div + add) * (level <= table.ClassJobLevel ? mod / 100.0 : 1));
+        var inv = InventoryManager.Instance();
+        var tool = inv == null ? null : inv->GetInventorySlot(InventoryType.EquippedItems, 0);
+        bool enhanced = tool != null && data.GetExcelSheet<Item>().TryGetRow(tool->ItemId, out var item) &&
+            item.LevelEquip is 90 or 100 && item.Rarity >= 4;
+        var r = new RecipeStats(level, Base(ps->Attributes[70], table.ProgressDivider, 2, table.ProgressModifier),
+            Base(ps->Attributes[71], table.QualityDivider, 35, table.QualityModifier), goal, target, durability,
+            (int)player.MaxCp, enhanced, QuestManager.IsQuestComplete(Quests[job - 8]), level >= table.ClassJobLevel + 10 && !recipe.IsExpert && recipe.Number != 0);
+        if (r.BaseP <= 0 || r.BaseQ <= 0) return null;
+        var s = new State(step, v[5].Int, v[9].Int, v[7].Int, (int)player.CurrentCp, (Condition)v[12].Int);
+        seconds = 0;
+        foreach (var b in player.StatusList)
         {
-            int t=b.Param;
-            switch(b.StatusId)
+            int t = b.Param;
+            switch (b.StatusId)
             {
-                case 251: s.IQ=t; break;
-                case 2189: s.Inn=t; break;
-                case 2226: s.Ven=t; break;
-                case 254: s.GS=t; break;
-                case 1164: s.Manip=t; break;
-                case 252: case 257: s.Waste=t; break;
-                case 2190: s.Appraisal=t; break;
-                case 2191: s.MM=t; break;
-                case 2665: s.Heart=true; break;
-                case 3812: s.Expedience=true; break;
-                case 3813: s.Free=true; break;
-                case 4220: s.MiracleActive=true; seconds=(int)Math.Ceiling(b.RemainingTime); break;
-                case 4839: s.Steady=t; break;
+                case 251: s.IQ = t; break;
+                case 2189: s.Inn = t; break;
+                case 2226: s.Ven = t; break;
+                case 254: s.GS = t; break;
+                case 1164: s.Manip = t; break;
+                case 252: case 257: s.Waste = t; break;
+                case 2190: s.Appraisal = t; break;
+                case 2191: s.MM = t; break;
+                case 2665: s.Heart = true; break;
+                case 3812: s.Expedience = true; break;
+                case 3813: s.Free = true; break;
+                case 4220: s.MiracleActive = true; seconds = (int)Math.Ceiling(b.RemainingTime); break;
+                case 4839: s.Steady = t; break;
             }
         }
-        var actions=Actions(job);
-        bool Lit(int i)=>actions[i]!=0 && am->IsActionHighlighted(ActionType.CraftAction,actions[i]);
-        s.Combo=Lit(0)?Move.Touch:Lit(1)?Move.Standard:Move.None;
-        s.CanFree=level>=100 && !s.Free && actions[2]!=0 && am->GetActionStatus(ActionType.CraftAction,actions[2])==0;
-        miracleCharges=steadyCharges=0;
-        var duty=DutyActionManager.GetInstanceIfReady();
-        if(duty!=null)
-        for(int i=0;i<2;i++)
-        {
-            int count=duty->CurCharges[i];
-            if(duty->ActionId[i]==41269) s.Miracles=miracles.Available(miracleCharges=count,config.Miracle);
-            if(duty->ActionId[i]==46843) s.Charges=steady.Available(steadyCharges=count,config.Steady);
-        }
-        return (r,s);
+        var actions = Actions(job);
+        bool Lit(int i) => actions[i] != 0 && am->IsActionHighlighted(ActionType.CraftAction, actions[i]);
+        s.Combo = Lit(0) ? Move.Touch : Lit(1) ? Move.Standard : Move.None;
+        s.CanFree = level >= 100 && !s.Free && actions[2] != 0 && am->GetActionStatus(ActionType.CraftAction, actions[2]) == 0;
+        miracleCharges = steadyCharges = 0;
+        var duty = DutyActionManager.GetInstanceIfReady();
+        if (duty != null)
+            for (int i = 0; i < 2; i++)
+            {
+                int count = duty->CurCharges[i];
+                if (duty->ActionId[i] == 41269) s.Miracles = miracles.Available(miracleCharges = count, config.Miracle);
+                if (duty->ActionId[i] == 46843) s.Charges = steady.Available(steadyCharges = count, config.Steady);
+            }
+        return (r, s);
     }
 
     private void Draw()
     {
-        long now=Environment.TickCount64;
-        if(now>=nextRead)
+        long now = Environment.TickCount64;
+        if (now >= nextRead)
         {
-            nextRead=now+100;
+            nextRead = now + (auto.Running ? 40 : 100);
             try
             {
-                var current=Read();
-                if (current!=snapshot)
+                var current = Read();
+                if (current != snapshot)
                 {
-                    if(pending is { IsCompletedSuccessfully:true, Result: { } old } && snapshot is { } prior)
+                    if (pending is { IsCompletedSuccessfully: true, Result: { } old } && snapshot is { } prior)
                     {
-                        previous=old.Moves;
-                        previousStep=prior.S.Step;
+                        previous = old.Moves;
+                        previousStep = prior.S.Step;
                     }
-                    if(current==null) previous=null;
+                    if (current == null) previous = null;
                     Stop();
-                    snapshot=current;
-                    changed=now;
+                    snapshot = current;
+                    changed = now;
                 }
-                if(snapshot is { } input && pending==null && now-changed>=150)
+                if (snapshot is { } input && pending == null && now - changed >= (auto.Running ? 80 : 150))
                 {
-                    cancel=new();
-                    var token=cancel.Token;
-                    var tail=previous!=null && previousStep+1==input.S.Step ? previous[1..] : null;
-                    pending=Task.Run(()=>Solver.Solve(input.R,input.S,token,tail),token);
+                    cancel = new();
+                    var token = cancel.Token;
+                    var tail = previous != null && previousStep + 1 == input.S.Step ? previous[1..] : null;
+                    bool resin = recipeId == 37987 && config.Miracle == 1 && (input.S.Miracles == 1 || miracles.Used == 1 || input.S.MiracleActive);
+                    pending = Task.Run(() => (resin ? Resin.Project(input.R, input.S, token) : null) ?? Solver.Solve(input.R, input.S, token, tail), token);
                 }
+                TryAuto(now);
             }
-            catch(Exception e)
+            catch (Exception e)
             {
                 Stop();
-                nextRead=now+3000;
-                log.Error(e,"Reading synthesis");
+                auto.Stop("Auto stopped. Craft data unavailable.");
+                nextRead = now + 3000;
+                log.Error(e, "Reading synthesis");
             }
         }
-        if(!settings && !(active && config.AutoShow)) return;
-        if(ImGui.Begin("Craft Pivot",ImGuiWindowFlags.AlwaysAutoResize))
+        if (!auto.Running && !settings && !(active && config.AutoShow)) return;
+        if (ImGui.Begin("Craft Pivot", ImGuiWindowFlags.AlwaysAutoResize))
         {
-            if(snapshot is { } x) Advice(x.R,x.S);
-            else ImGui.TextUnformatted(active?"Waiting for craft data...":"Start a synthesis to see your next action.");
-            if(ImGui.Button(settings?"Hide settings":"Settings")) settings=!settings;
-            if(settings)
+            if (snapshot is { } x)
+            {
+                if (recipeId == 37987 && (!Resin.Matches(x.R) || config.Miracle != 1))
+                    ImGui.TextDisabled("Resin preset requires 315 base progress, 305 base quality,\n776 CP, enhanced Good, 100% target and 1 Miracle.");
+                Advice(x.R, x.S);
+            }
+            else ImGui.TextUnformatted(active ? "Waiting for craft data..." : "Start a synthesis to see your next action.");
+            if (auto.Running)
+            {
+                if (ImGui.Button("Stop Auto")) auto.Stop();
+                ImGui.SameLine();
+                ImGui.TextUnformatted("Auto active for this craft");
+            }
+            else if (snapshot is { } craft && pending is { IsCompletedSuccessfully: true, Result: not null })
+            {
+                if (ImGui.Button("Start Auto for this craft")) auto.Start(craft.S.Step, now);
+                if (auto.Message.Length > 0) ImGui.TextDisabled(auto.Message);
+            }
+            if (ImGui.Button(settings ? "Hide settings" : "Settings")) settings = !settings;
+            if (settings)
             {
                 ImGui.Separator();
-                bool edit=ImGui.Checkbox("Show during synthesis",ref config.AutoShow);
+                bool edit = ImGui.Checkbox("Show during synthesis", ref config.AutoShow);
                 ImGui.SetNextItemWidth(160);
-                edit|=ImGui.SliderInt("Quality target",ref config.Target,0,100,"%d%%");
+                edit |= ImGui.SliderInt("Quality target", ref config.Target, 0, 100, "%d%%");
                 ImGui.TextDisabled("Maximum uses per craft (0 disables)");
                 ImGui.SetNextItemWidth(160);
-                edit|=ImGui.SliderInt("Material Miracle",ref config.Miracle,0,5);
+                edit |= ImGui.SliderInt("Material Miracle", ref config.Miracle, 0, 5);
                 ImGui.SetNextItemWidth(160);
-                edit|=ImGui.SliderInt("Stellar Steady Hand",ref config.Steady,0,5);
-                if(edit) pi.SavePluginConfig(config);
+                edit |= ImGui.SliderInt("Stellar Steady Hand", ref config.Steady, 0, 5);
+                if (edit) { auto.Stop(); Stop(); pi.SavePluginConfig(config); }
             }
         }
         ImGui.End();
     }
 
-    private void Advice(RecipeStats r,State s)
+    private void Advice(RecipeStats r, State s)
     {
         ImGui.TextUnformatted($"Step {s.Step}    {s.Condition}    IQ {s.IQ}    {s.Cp} CP    {s.D} durability");
         ImGui.TextUnformatted($"Progress {s.P}/{r.Goal}    Quality {s.Q}/{r.Target}");
-        if (seconds>0 || miracleCharges>0 || miracles.Used>0)
+        if (seconds > 0 || miracleCharges > 0 || miracles.Used > 0)
             ImGui.TextUnformatted($"Miracle   {s.Miracles} usable / {miracleCharges} left    {seconds}s");
-        if (s.Steady>0 || steadyCharges>0 || steady.Used>0)
+        if (s.Steady > 0 || steadyCharges > 0 || steady.Used > 0)
             ImGui.TextUnformatted($"Steady   {s.Charges} usable / {steadyCharges} left    {s.Steady} steps");
         ImGui.Separator();
-        if(pending==null || !pending.IsCompleted) ImGui.TextDisabled("Recalculating...");
-        else if(!pending.IsCompletedSuccessfully) ImGui.TextDisabled("Search interrupted.");
-        else if(pending.Result is not { } plan) ImGui.TextUnformatted("No reliable finish found.");
+        if (pending == null || !pending.IsCompleted) ImGui.TextDisabled("Recalculating...");
+        else if (!pending.IsCompletedSuccessfully) ImGui.TextDisabled("Search interrupted.");
+        else if (pending.Result is not { } plan) ImGui.TextUnformatted("No reliable finish found.");
         else
         {
-            var next=plan.Moves[0];
-            ImGui.TextColored(new Vector4(.45f,.94f,.78f,1),Solver.Name(next));
-            if(next==Move.Miracle) ImGui.TextDisabled("Below target. Recheck after the condition changes.");
+            var next = plan.Moves[0];
+            ImGui.TextColored(new Vector4(.45f, .94f, .78f, 1), Solver.Name(next));
+            if (next == Move.Miracle) ImGui.TextDisabled("Recalculate after the condition changes.");
             else
             {
-                if(s.Combo!=Move.None)
+                if (s.Combo != Move.None)
                 {
-                    bool keep=s.Combo==Move.Touch ? next is Move.Standard or Move.Refined : next==Move.Advanced;
-                    ImGui.TextDisabled(keep?"Continue the touch combo.":"Break the touch combo.");
+                    bool keep = s.Combo == Move.Touch ? next is Move.Standard or Move.Refined : next == Move.Advanced;
+                    ImGui.TextDisabled(keep ? "Continue the touch combo." : "Break the touch combo.");
                 }
-                ImGui.TextUnformatted($"Projected quality {Math.Min(plan.End.Q,r.Target)} / {r.Target}    {plan.Moves.Length} actions");
-                if(plan.End.Q<r.Target) ImGui.TextColored(new Vector4(1,.7f,.32f,1),"Below target. Check required quality.");
-                if(plan.Alternative!=null) ImGui.TextUnformatted(plan.Alternative);
-                if(ImGui.TreeNode("Projected rotation"))
+                if (plan.Moves[^1] == Move.Miracle) ImGui.TextDisabled("Resin plan up to Material Miracle");
+                else ImGui.TextUnformatted($"Projected quality {Math.Min(plan.End.Q, r.Target)} / {r.Target}    {plan.Moves.Length} actions");
+                if (plan.Moves[^1] != Move.Miracle && plan.End.Q < r.Target) ImGui.TextColored(new Vector4(1, .7f, .32f, 1), "Below target. Check required quality.");
+                if (plan.Alternative != null) ImGui.TextUnformatted(plan.Alternative);
+                if (ImGui.TreeNode("Projected rotation"))
                 {
                     ImGui.TextDisabled("Unknown conditions assume Normal.");
-                    for(int i=0;i<plan.Moves.Length;i++) ImGui.TextUnformatted($"{i+1,2}   {Solver.Name(plan.Moves[i])}");
+                    for (int i = 0; i < plan.Moves.Length; i++) ImGui.TextUnformatted($"{i + 1,2}   {Solver.Name(plan.Moves[i])}");
                     ImGui.TreePop();
                 }
             }
         }
     }
 }
-
 
