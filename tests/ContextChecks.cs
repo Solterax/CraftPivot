@@ -1,0 +1,55 @@
+using CraftPivot;
+
+static class ContextChecks
+{
+    internal static void Run(Action<bool, string> check)
+    {
+        var context = new CraftContext();
+        Preview normal = new(5, "Maple Lumber", 9, 100, 40, false);
+        Preview cosmic = new(37987, "Archaeological Extraction Resin", 7200, 24100, 80, true);
+        check(!context.Show(100), "idle overlay hidden");
+        context.Update(normal, false, 110);
+        check(context.Show(110) && context.Selection == normal && !context.Live, "standard selection");
+        context.Dismissed = true;
+        context.Update(normal, false, 120);
+        check(!context.Show(120), "honour dismissal");
+        context.Update(cosmic, false, 130);
+        check(context.Show(130) && context.Selection == cosmic, "Cosmic selection");
+        context.Update(null, false, 200);
+        check(context.Show(900), "keep visible across log handoff");
+        context.Update(null, true, 1000);
+        check(context.Show(50000) && context.Live && context.Selection == null, "synthesis takes over");
+        context.Update(null, false, 51000);
+        check(!context.Show(51000), "closed synthesis");
+        context.Update(normal, false, 52000);
+        context.Update(null, false, 53000);
+        check(!context.Show(55000), "log close grace expires");
+        check(MissionActions.From(0, 41269, 2, 46843, 3) == default, "ignore stale duty actions");
+        check(MissionActions.From(1, 41269, 2, 467, 4) == new MissionActions(2, 0), "Miracle only");
+        check(MissionActions.From(1, 99, 2, 46843, 3) == new MissionActions(0, 3), "Steady only");
+        check(MissionActions.From(1, 46843, 0, 41269, 0) == default, "empty charges");
+        check(MissionActions.From(1, 46843, 1, 41269, 2) == new MissionActions(2, 1), "swapped slots");
+        var gate = new AutoGate();
+        State start = new(3, 500, 0, 30, 89, Special: new(5, true, true, true));
+        foreach (var move in new[] { Move.Basic, Move.Miracle, Move.CarefulObservation, Move.QuickInnovation, Move.HeartAndSoul })
+        {
+            gate.Start(3, 100, true);
+            check(!gate.Continuous && gate.Ready(start, 101), "manual step allowed");
+            gate.Sent(move, 102, 5);
+            check(gate.Waiting && !gate.Ready(start, 103), "no double click");
+            var next = move switch
+            {
+                Move.Basic => start with { Step = 4 },
+                Move.Miracle => start with { MiracleActive = true },
+                _ => start with { Special = start.Special with { Stock = 4 }, Inn = move == Move.QuickInnovation ? 1 : 0, Heart = move == Move.HeartAndSoul }
+            };
+            check(!gate.Ready(next, 104) && !gate.Running && !gate.Ready(next, 105), "one click ends after one action");
+        }
+        gate.Start(3, 200, true);
+        gate.Sent(Move.Touch, 202);
+        check(!gate.Ready(start, 10000) && !gate.Running, "manual timeout never repeats");
+        gate.Start(3, 12000);
+        gate.Sent(Move.Touch, 12001);
+        check(gate.Ready(start with { Step = 4 }, 13000) && gate.Continuous, "Auto still continues");
+    }
+}

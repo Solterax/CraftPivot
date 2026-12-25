@@ -69,6 +69,23 @@ public sealed unsafe partial class Plugin
         return jobActions[(job, move)] = id;
     }
 
+    private void UseNextStep(long now)
+    {
+        if (auto.Running || snapshot is not { } craft || pending is not { IsCompletedSuccessfully: true, Result: not null }) return;
+        auto.Start(craft.S.Step, now, true);
+        try
+        {
+            TryAuto(now);
+            // Never queue a manual click for a future state or a different recommendation.
+            if (auto.Running && !auto.Waiting) auto.Stop("Action not ready. Try again when the game is ready.");
+        }
+        catch (Exception e)
+        {
+            auto.Stop("Step unavailable. Check the craft.");
+            log.Error(e, "Executing one craft action");
+        }
+    }
+
     private void TryAuto(long now)
     {
         if (!auto.Running) return;
@@ -100,7 +117,9 @@ public sealed unsafe partial class Plugin
         var id = FindAction(player.ClassJob.RowId, move);
         if (id == 0) { auto.Stop("Auto stopped. Unknown action."); return; }
         var type = id >= 100000 ? ActionType.CraftAction : ActionType.Action;
-        if (am->GetActionStatus(type, id) != 0 || Read() != snapshot || !auto.Running) return;
+        if (conditions[Dalamud.Game.ClientState.Conditions.ConditionFlag.ExecutingCraftingAction] ||
+            am->GetActionStatus(type, id) != 0 || Read() != snapshot || !auto.Running) return;
+        if (move == Move.Miracle && mission.Miracle == 0 || move == Move.Steady && mission.Steady == 0) return;
         auto.Sent(move, now, x.S.Special.Stock);
         if (!am->UseAction(type, id)) auto.Stop("Auto stopped. Game rejected the action.");
     }

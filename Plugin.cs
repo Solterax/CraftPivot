@@ -1,3 +1,4 @@
+using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration;
 using Dalamud.Game.Command;
@@ -32,6 +33,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     private readonly IDalamudPluginInterface pi;
     private readonly ICommandManager commands;
     private readonly IGameGui gui;
+    private readonly ICondition conditions;
+    private bool transitioning;
     private readonly IObjectTable objects;
     private readonly IDataManager data;
     private readonly IPluginLog log;
@@ -39,8 +42,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     private readonly Activity activity;
     private sealed class Measurement { public long Us, Bytes; }
     private Measurement? measurement;
-    private bool settings, active;
-    private int recipeId, lastStep, miracleCharges, steadyCharges, seconds;
+    private bool settings;
+    private int recipeId, lastStep, seconds;
     private readonly Budget miracles = new(), steady = new();
     private readonly Dictionary<uint, uint[]> ids = new();
     private (RecipeStats R, State S)? snapshot;
@@ -52,9 +55,9 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     private static readonly uint[] Quests = [67979, 68153, 68132, 68137, 68147, 67969, 67974, 68142];
 
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, IGameGui gui, IObjectTable objects,
-        IDataManager data, IPluginLog log)
+        IDataManager data, IPluginLog log, ICondition conditions)
     {
-        this.pi = pi; this.commands = commands; this.gui = gui; this.objects = objects; this.data = data; this.log = log;
+        this.conditions = conditions; this.pi = pi; this.commands = commands; this.gui = gui; this.objects = objects; this.data = data; this.log = log;
         config = pi.GetPluginConfig() as Config ?? new();
         book = new(config.History);
         savedTheme = new(config.ThemeColours);
@@ -64,7 +67,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         pi.UiBuilder.OpenMainUi += Open;
         pi.UiBuilder.Draw += Draw;
     }
-    private void Open() { settings = true; dismissed = false; nextCollapsed = false; }
+    private void Open() { settings = true; context.Dismissed = false; nextCollapsed = false; }
     public void Dispose()
     {
         pi.UiBuilder.Draw -= Draw;
@@ -104,19 +107,25 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     private (RecipeStats, State)? Read()
     {
         var player = objects.LocalPlayer;
+        mission = player == null ? default : ReadMission();
+        transitioning = false;
         var ui = (AddonSynthesis*)gui.GetAddonByName("Synthesis").Address;
         if (ui == null || !ui->IsVisible || player == null)
         {
+            if (player != null && context.Live && conditions[ConditionFlag.ExecutingCraftingAction])
+            {
+                transitioning = true;
+                return null;
+            }
             book.End();
             live = null;
             SaveHistory();
             activity.Close();
-            dismissed = false;
-            active = false;
+            context.Update(player == null ? null : ReadSelection(), false, Environment.TickCount64);
             lastStep = recipeId = 0;
             return null;
         }
-        active = true;
+        context.Update(null, true, Environment.TickCount64);
         var note = RecipeNote.Instance();
         var ps = PlayerState.Instance();
         var am = ActionManager.Instance();
@@ -188,18 +197,11 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         bool Lit(int i) => actions[i] != 0 && am->IsActionHighlighted(ActionType.CraftAction, actions[i]);
         s.Combo = Lit(0) ? Move.Touch : Lit(1) ? Move.Standard : Move.None;
         s.CanFree = level >= 100 && !s.Free && actions[2] != 0 && am->GetActionStatus(ActionType.CraftAction, actions[2]) == 0;
-        miracleCharges = steadyCharges = 0;
-        var duty = DutyActionManager.GetInstanceIfReady();
-        if (duty != null)
-            for (int i = 0; i < 2; i++)
-            {
-                int count = duty->CurCharges[i];
-                if (duty->ActionId[i] == 41269) s.Miracles = miracles.Available(miracleCharges = count, config.Miracle);
-                if (duty->ActionId[i] == 46843) s.Charges = steady.Available(steadyCharges = count, config.Steady);
-            }
+        s.Miracles = miracles.Available(mission.Miracle, config.Miracle);
+        s.Charges = steady.Available(mission.Steady, config.Steady);
         s.Special = Availability(job, level, inv, am, s);
         live ??= book.Find((int)id, recipe.ItemResult.Value.Name.ToString(), table.ConditionsFlag, recipe.IsExpert, level >= 63);
-        activity.Observe((int)id, step, v[1].Type == FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.Bool && v[1].Byte == 1, auto.Running, Environment.TickCount64, s.Special.Stock, miracles.Used, steady.Used);
+        activity.Observe((int)id, step, v[1].Type == FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.Bool && v[1].Byte == 1, auto.Continuous, Environment.TickCount64, s.Special.Stock, miracles.Used, steady.Used);
         return (r, s);
     }
 
@@ -226,7 +228,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                         previousStep = prior.S.Step;
                     }
                     if (current == null) previous = null;
-                    if (current == null) book.End();
+                    if (current == null && !transitioning) book.End();
                     currentOdds = null;
                     Stop();
                     snapshot = current;
@@ -258,10 +260,11 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                         return result;
                     }, token);
                 }
-                TryAuto(now);
+                if (!transitioning) TryAuto(now);
             }
             catch (Exception e)
             {
+                mission = default;
                 Stop();
                 auto.Stop("Auto stopped. Craft data unavailable.");
                 nextRead = now + 3000;

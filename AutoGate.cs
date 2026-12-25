@@ -5,15 +5,19 @@ namespace CraftPivot;
 sealed class AutoGate
 {
     public bool Running { get; private set; }
+    public bool Single { get; private set; }
+    public bool Continuous => Running && !Single;
+    public bool Waiting => Running && sent != Move.None;
     public string Message { get; private set; } = "";
     private int step;
     private Move sent;
     private int stock;
     private long deadline;
 
-    public void Start(int current, long now)
+    public void Start(int current, long now, bool single = false)
     {
         Running = true;
+        Single = single;
         step = current;
         deadline = now + 10000;
         sent = Move.None;
@@ -36,7 +40,7 @@ sealed class AutoGate
     public bool Ready(State s, long now)
     {
         if (!Running) return false;
-        if (now > deadline) { Stop("Auto stopped. No game confirmation or usable action."); return false; }
+        if (now > deadline) { Stop(Single ? "Step not confirmed. Check the craft before trying again." : "Auto stopped. No game confirmation or usable action."); return false; }
         if (sent != Move.None)
         {
             if (Specialist.CostsItem(sent))
@@ -54,6 +58,7 @@ sealed class AutoGate
                 step++;
             }
             sent = Move.None;
+            if (Single) { Stop(); return false; }
             deadline = now + 10000;
         }
         if (s.Step != step) { Stop("Auto stopped. Unexpected step change."); return false; }

@@ -6,7 +6,7 @@ namespace CraftPivot;
 public sealed partial class Plugin
 {
     private bool? nextCollapsed;
-    private bool dismissed;
+
     private static readonly string VersionText = "v" + typeof(Plugin).Assembly.GetName().Version!.ToString(3);
     private Theme savedTheme;
     private Theme? draft;
@@ -127,7 +127,7 @@ public sealed partial class Plugin
         try
         {
             Statistics();
-            if (auto.Running || settings || active && config.AutoShow && !dismissed) DrawOverlay(now);
+            if (auto.Running || settings || config.AutoShow && context.Show(now)) DrawOverlay(now);
             if (draft != null) DrawAppearance(draft);
         }
         finally
@@ -153,20 +153,31 @@ public sealed partial class Plugin
             var offset = ImGui.GetMousePos() - ImGui.GetWindowPos();
             if (ImGui.IsWindowHovered() && ImGui.IsMouseClicked(ImGuiMouseButton.Right) && offset.Y >= 0 && offset.Y < ImGui.GetFrameHeight())
                 nextCollapsed = !ImGui.IsWindowCollapsed();
-            if (!visible) { auto.Stop(); dismissed = true; settings = false; return; }
+            if (!visible) { auto.Stop(); context.Dismissed = true; settings = false; return; }
             if (!show) return;
             if (snapshot is { } x) Advice(x.R, x.S);
-            else ImGui.TextDisabled(active ? "Waiting for craft data..." : "Start a synthesis to see your next action.");
+            else if (context.Selection is { } preview)
+            {
+                ImGui.TextColored(Gold, preview.Cosmic ? "Cosmic crafting log" : "Crafting log");
+                ImGui.TextWrapped(preview.Name);
+                Pair($"Difficulty   {preview.Difficulty:N0}", $"{preview.Durability} durability", Ink, Muted);
+                if (preview.Quality > 0) Pair($"Max quality   {preview.Quality:N0}", $"Target   {config.Target}%", Ink, Muted);
+                ImGui.TextDisabled("Start synthesis for live advice.");
+            }
+            else ImGui.TextDisabled(context.Live ? "Waiting for craft data..." : "Select a recipe or start synthesis.");
             Divider();
-            if (auto.Running)
+            if (auto.Continuous)
             {
                 if (Button("Stop Auto")) auto.Stop();
             }
             else
             {
-                bool ready = snapshot != null && pending is { IsCompletedSuccessfully: true, Result: not null };
+                bool ready = !auto.Running && snapshot != null && pending is { IsCompletedSuccessfully: true, Result: not null };
                 ImGui.BeginDisabled(!ready);
-                if (Button("Start Auto") && snapshot is { } input) auto.Start(input.S.Step, now);
+                if (Button("Use next step") && ready) UseNextStep(now);
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Use the displayed action once. Auto stays off.");
+                ImGui.SameLine();
+                if (Button("Start Auto") && !auto.Running && snapshot is { } input) auto.Start(input.S.Step, now);
                 ImGui.EndDisabled();
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip("Use the suggested actions for this craft only.");
             }
@@ -176,10 +187,14 @@ public sealed partial class Plugin
             if (ToolIcon(false)) { if (showStats) showStats = false; else OpenStats(); }
             ImGui.SameLine();
             if (Button("Stats")) OpenStats(1);
-            Right(ImGui.CalcTextSize(auto.Running ? "Auto active" : VersionText).X);
-            ImGui.AlignTextToFramePadding();
-            ImGui.TextColored(auto.Running ? Good : Muted, auto.Running ? "Auto active" : VersionText);
-            if (auto.Message.Length > 0) ImGui.TextWrapped(auto.Message);
+            if (auto.Running)
+            {
+                var status = auto.Continuous ? "Auto active" : auto.Waiting ? "Confirming step..." : VersionText;
+                Right(ImGui.CalcTextSize(status).X);
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextColored(auto.Continuous ? Good : Muted, status);
+            }
+            if (auto.Message.Length > 0 && context.Live) ImGui.TextWrapped(auto.Message);
             if (settings) DrawSettings();
             if (pending is { IsCompletedSuccessfully: true, Result: { } plan } && plan.Moves.Length > 1 && ImGui.TreeNode("Projected rotation"))
             {
@@ -199,18 +214,25 @@ public sealed partial class Plugin
         ImGui.TextColored(Gold, "Settings");
         Right(ImGui.CalcTextSize("Appearance").X + ImGui.GetStyle().FramePadding.X * 2);
         if (Button("Appearance")) OpenAppearance();
-        bool edit = ImGui.Checkbox("Show during synthesis", ref config.AutoShow);
+        bool edit = ImGui.Checkbox("Show in crafting logs and during synthesis", ref config.AutoShow);
         edit |= ImGui.Checkbox("Learn from observed conditions", ref config.Learn);
         edit |= ImGui.Checkbox("Use Crafter's Delineations", ref config.Delineations);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("One per specialist action. Auto can spend up to five per craft.");
         if (config.Delineations) ImGui.TextColored(Colours[Tone.Streak], "Auto may spend up to 5 per craft.");
         ImGui.SetNextItemWidth(Unit * 11);
         edit |= ImGui.SliderInt("Quality target", ref config.Target, 0, 100, "%d%%", ImGuiSliderFlags.AlwaysClamp);
-        ImGui.TextDisabled("Uses per craft   ·   0 disables");
-        ImGui.SetNextItemWidth(Unit * 11);
-        edit |= ImGui.SliderInt("Material Miracle", ref config.Miracle, 0, 5, "%d", ImGuiSliderFlags.AlwaysClamp);
-        ImGui.SetNextItemWidth(Unit * 11);
-        edit |= ImGui.SliderInt("Stellar Steady Hand", ref config.Steady, 0, 5, "%d", ImGuiSliderFlags.AlwaysClamp);
+        if (mission.Miracle > 0 || mission.Steady > 0)
+            ImGui.TextDisabled("Uses per craft   ·   0 disables");
+        if (mission.Miracle > 0)
+        {
+            ImGui.SetNextItemWidth(Unit * 11);
+            edit |= ImGui.SliderInt("Material Miracle", ref config.Miracle, 0, 5, "%d", ImGuiSliderFlags.AlwaysClamp);
+        }
+        if (mission.Steady > 0)
+        {
+            ImGui.SetNextItemWidth(Unit * 11);
+            edit |= ImGui.SliderInt("Stellar Steady Hand", ref config.Steady, 0, 5, "%d", ImGuiSliderFlags.AlwaysClamp);
+        }
         if (edit) { auto.Stop(); Stop(); pi.SavePluginConfig(config); }
     }
 
@@ -239,9 +261,11 @@ public sealed partial class Plugin
         }
         if (currentOdds is { } rates) Pair("Next step", $"Good {rates[1]:P1}   ·   Excellent {rates[2]:P1}", Muted, Muted);
         if (config.Delineations) Pair("Delineations", $"{s.Special.Stock} available", Ink, Muted);
-        if (seconds > 0 || miracleCharges > 0 || miracles.Used > 0) Pair("Material Miracle", $"{s.Miracles} usable / {miracleCharges} left   ·   {seconds}s", Ink, Muted);
-        if (s.Steady > 0 || steadyCharges > 0 || steady.Used > 0) Pair("Stellar Steady Hand", $"{s.Charges} usable / {steadyCharges} left   ·   {s.Steady} steps", Ink, Muted);
-        if (recipeId == 37987 && (!Resin.Matches(r) || config.Miracle != 1))
+        if (mission.Miracle > 0) Pair("Material Miracle", $"{s.Miracles} usable / {mission.Miracle} left   ·   {seconds}s", Ink, Muted);
+        if (mission.Steady > 0) Pair("Stellar Steady Hand", $"{s.Charges} usable / {mission.Steady} left   ·   {s.Steady} steps", Ink, Muted);
+        if (seconds > 0 && mission.Miracle == 0) Pair("Active effect", $"{seconds}s remaining", Ink, Muted);
+        if (s.Steady > 0 && mission.Steady == 0) Pair("Guaranteed success", $"{s.Steady} steps left", Ink, Muted);
+        if (mission.Miracle > 0 && recipeId == 37987 && (!Resin.Matches(r) || config.Miracle != 1))
         {
             ImGui.TextDisabled("General solver   ·   Resin preset unavailable");
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Requires 315 base progress, 305 base quality, 776 CP, enhanced Good, 100% target and 1 Miracle.");
