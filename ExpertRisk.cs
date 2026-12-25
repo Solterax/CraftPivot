@@ -5,7 +5,7 @@ namespace CraftPivot;
 readonly struct ExpertRisk(int minimum)
 {
     internal static bool Risk(Move m) => m is Rapid or Hasty or Daring;
-    internal static double Chance(State s, Move m) => !Risk(m) ? 1 :
+    internal static double Chance(State s, Move m) => !Risk(m) || s.Steady > 0 ? 1 :
         (m == Rapid ? .5 : .6) + (s.Condition == Centered ? .25 : 0);
     // A failed action still consumes durability and ticks active effects.
     private static readonly Skill Miss = new(None, "Miss", 1, 0, 10);
@@ -267,13 +267,18 @@ readonly struct ExpertRisk(int minimum)
         return new(pass, pass && s.Q >= r.Target, start.Special.Stock - s.Special.Stock, count, Math.Min(minimum, s.Q));
     }
 
-    internal static bool Eligible(RecipeStats r, State s, int required) =>
+    internal static bool Demanding(RecipeStats r, int required) =>
         required > 0 && required >= 70 * r.BaseQ && required >= .9 * r.Target && r.Goal >= 20 * r.BaseP &&
-        r.Level >= 98 && s.Charges == 0 && s.Steady == 0 && s.Miracles == 0 && !s.MiracleActive && !s.Heart;
+        r.Level >= 98 && r.BaseP > 0 && r.BaseQ > 0;
+
+    // The rollout model has no timed duty actions. Use it after the last effect ends.
+    internal static bool Eligible(RecipeStats r, State s, int required) =>
+        Demanding(r, required) && s.Charges == 0 && s.Steady == 0 && s.Miracles == 0 && !s.MiracleActive && !s.Heart;
 
     internal bool Allowed(RecipeStats r, State s, Move m)
     {
-        if (!Eligible(r, s, minimum) || s.Q >= minimum) return false;
+        // Timed setup actions are rechecked individually rather than rolled out.
+        if (!Demanding(r, minimum) || s.Heart || s.Steady > 0 || s.Q >= minimum) return false;
         if (m == FinalAppraisal)
             return s.Appraisal == 0 && Apply(r, s, Rapid, 0, out _, out var needed) && needed;
         return Risk(m) && Apply(r, s, m, 0, out var hit, out var requiresBuff) && !requiresBuff &&

@@ -101,9 +101,9 @@ static class Expert
         return null;
     }
 
-    // Crumbling Aqueduct Resin. Keep specialist actions for the classic finish.
+    // Use base progress and quality to judge the remaining work across jobs.
     // None hands the current decision back to the full planner.
-    private static Move AqueductSetup(RecipeStats r, State s, int minimum, double[] odds, int waits)
+    private static Move DemandingSetup(RecipeStats r, State s, int minimum, double[] odds, int waits)
     {
         if (s.Heart || s.GS > 0 || s.Step >= 84 || s.Q >= minimum) return None;
         if (s.Step == 1) return Reflect;
@@ -119,6 +119,17 @@ static class Expert
         bool canTouch = s.D > cost;
         bool boosted = s.Inn > 0;
         bool seekPliant = waits < 4 && odds[(int)Pliant] >= .10 && s.Cp > 155;
+
+        // Set up three reliable Rapids with Veneration. If progress is close,
+        // preserve the remaining Steady Hand steps for touches instead.
+        if (s.Steady > 0 && canTouch)
+        {
+            if (progress && left > r.BaseP * 5 * (s.Ven > 0 ? 3 : 2) * (c == Malleable ? 3 : 2) / 4)
+                return Rapid;
+            return s.Expedience ? Daring : Hasty;
+        }
+        if (s.Charges > 0 && s.Steady == 0 && left > 10 * r.BaseP && s.D >= 35)
+            return s.Ven == 0 ? Veneration : Steady;
 
         if (c == Pliant)
         {
@@ -174,7 +185,7 @@ static class Expert
 
     // Before committing Inner Quiet, spend surplus durability if even a
     // normal Innovation + Great Strides + Blessing would fall short.
-    private static Move AqueductRecovery(RecipeStats r, State s, int minimum)
+    private static Move DemandingRecovery(RecipeStats r, State s, int minimum)
     {
         if (s.IQ != 10 || s.Heart || s.GS > 0 || s.Free || s.Step >= 92 || s.Cp > 155 ||
             minimum - s.Q <= 15 * r.BaseQ || r.Goal - s.P > r.BaseP * 180 / 100) return None;
@@ -191,16 +202,11 @@ static class Expert
 
     internal static Plan? PlanStep(RecipeStats r, State s, int minimum, double[] odds, double[] rerollOdds,
         Move[]? previous, int waits, CancellationToken token = default, bool resin = false, double[][]? transitions = null,
-        double[][]? rerolls = null, int tuning = 0, uint recipeId = 0, bool specialistEnabled = false)
+        double[][]? rerolls = null, int tuning = 0)
     {
         token.ThrowIfCancellationRequested();
-        // Restrict the tested thresholds to the simulated effective stats. The
-        // live target can be clamped to the required quality by the recipe.
-        bool aqueduct = specialistEnabled && recipeId == 38252 && tuning == ExpertRisk.Classic && !resin && minimum == 31500 &&
-            r is { Level: 100, BaseP: 332, BaseQ: 346, Goal: 11250, Target: >= 31500 and <= 31520,
-                Durability: 60, MaxCp: 791, EnhancedGood: true, Manip: true } &&
-            s.Charges == 0 && s.Steady == 0 && s.Miracles == 0 && !s.MiracleActive;
-        if (aqueduct)
+        bool demanding = !resin && ExpertRisk.Demanding(r, minimum);
+        if (demanding)
         {
             if (s.Q >= minimum && Completion.Immediate(r, s, minimum) is { } finish) return finish;
             if (previous is { Length: > 0 } && Solver.Replay(r, s, previous) is { } known && known.End.Q >= minimum)
@@ -208,15 +214,19 @@ static class Expert
             if (s.Heart && s.Cp <= 220 && s.Condition is not (Good or Excellent) &&
                 Solver.Advance(r, s, Solver.Skills[(int)Tricks - 1], out var restored))
                 return new([Tricks], restored, Recheck: true);
-            var pick = AqueductSetup(r, s, minimum, odds, waits);
+            if (s.Step > 1 && s.Miracles > 0 && !s.MiracleActive && s.Condition == Normal &&
+                s.GS == 0 && s.MM == 0 && s.Q < minimum - 23 * r.BaseQ)
+                return new([Miracle], s, Recheck: true);
+            var pick = DemandingSetup(r, s, minimum, odds, waits);
             // Reroll only when behind on both durability and the estimated CP budget.
-            int budget = (minimum - s.Q) / 45 + (r.Goal - s.P) / 100 - 30;
+            int budget = (minimum - s.Q) / Math.Max(1, (r.BaseQ * 13 + 50) / 100)
+                + (r.Goal - s.P) / Math.Max(1, (r.BaseP * 3 + 5) / 10) - 30;
             if (s.Q < minimum - 23 * r.BaseQ && !s.Heart && s.GS == 0 && s.Step < 84 &&
                 s.Condition is not (Good or Excellent or Pliant) && s.D <= 15 && s.Manip == 0 && !s.Free &&
                 (rerollOdds[(int)Pliant] > 0 || s.Condition is Robust or GoodOmen) &&
                 pick is FullMend or None && s.Cp < budget && ExpertRisk.Activate(s, CarefulObservation, out var roll))
                 return new([CarefulObservation], roll, Recheck: true);
-            if (pick == None) pick = AqueductRecovery(r, s, minimum);
+            if (pick == None) pick = DemandingRecovery(r, s, minimum);
             if (pick != None && new ExpertRisk(minimum).Apply(r, s, pick, 0, out var next, out var appraisal) &&
                 Completion.Allowed(r, next, minimum))
                 return appraisal
@@ -231,7 +241,7 @@ static class Expert
             var risk = new ExpertRisk(minimum);
             var result = transitions == null ? safe : risk.Improve(r, s, safe, transitions, rerolls ?? transitions, waits, token, tuning);
             // With no plan left, try a free touch only if a synthesis remains affordable.
-            if (result == null && aqueduct && s.Q < minimum && s.Step < 100 &&
+            if (result == null && demanding && s.Q < minimum && s.Step < 100 &&
                 r.Goal - s.P <= r.BaseP * 180 / 100 && (r.Goal - s.P <= r.BaseP * 120 / 100 || s.Cp >= 7))
             {
                 var touch = s.Expedience ? Daring : Hasty;

@@ -63,6 +63,10 @@ Check(Solver.Solve(r with { Eye = true }, new(1, 0, 0, 40, 250))!.Moves[0] == Ey
 Check(Step(burst with { MM = 2 }, Basic).P == 240, "Muscle Memory doubles progress");
 Check(Step(burst with { MM = 2, Ven = 2 }, Basic).P == 300, "additive progress buffs");
 var budget = new Budget();
+Check(budget.Available(3, 1) == 1 && budget.Available(null, 1) == 0 && budget.Used == 0 &&
+    budget.Available(3, 1) == 1 && budget.Available(null, 1) == 0 &&
+    budget.Available(2, 1) == 0 && budget.Used == 1, "missing duty charge samples");
+budget.Reset();
 Check(budget.Available(3, 1) == 1 && budget.Available(2, 1) == 0 && budget.Available(2, 2) == 1 && budget.Available(1, 2) == 0, "limits");
 budget.Reset();
 Check(budget.Available(1, 5) == 1 && budget.Available(1, 0) == 0, "reset");

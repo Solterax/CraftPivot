@@ -262,8 +262,10 @@ sealed class Budget
     private int? previous;
     public int Used { get; private set; }
     public void Reset() { previous = null; Used = 0; }
-    public int Available(int count, int limit)
+    public int Available(int? observed, int limit)
     {
+        // Missing mission data cannot confirm a charge was spent.
+        if (observed is not int count) return 0;
         Used += Math.Max(0, (previous ?? count) - count);
         previous = count;
         return Math.Min(count, Math.Max(0, limit - Used));

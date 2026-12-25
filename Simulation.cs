@@ -80,7 +80,7 @@ internal static class Simulation
                 bool reroll = s.Special.Can(CarefulObservation);
                 plan = Expert.PlanStep(r, s, input.Minimum, rates[c], reroll ? rerolls[c] : rates[c], tail, waits,
                     token, resin, hard ? rates : null, hard && reroll ? rerolls : null,
-                    input.Expanded ? 0 : ExpertRisk.Classic, recipe.Id, input.SpecialistEnabled);
+                    input.Expanded ? 0 : ExpertRisk.Classic);
             }
             else if (plan == null)
             {

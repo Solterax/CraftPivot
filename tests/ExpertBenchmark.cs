@@ -177,7 +177,7 @@ static class ExpertBenchmark
             {
                 var reroll = rerolls[(int)s.Condition];
                 plan = tuning is int profile
-                    ? Expert.PlanStep(Stats, s, Minimum, rates, reroll, tail, streak, transitions: odds, rerolls: rerolls, tuning: profile, recipeId: Recipe, specialistEnabled: specialist)
+                    ? Expert.PlanStep(Stats, s, Minimum, rates, reroll, tail, streak, transitions: odds, rerolls: rerolls, tuning: profile)
                     : Expert.PlanStep(Stats, s, Minimum, rates, reroll, tail, streak, transitions: odds, rerolls: rerolls);
             }
             else if (plan == null)

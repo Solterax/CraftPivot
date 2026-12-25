@@ -31,7 +31,7 @@ public sealed unsafe partial class Plugin
             (int)entry->Quality, entry->Durability, cosmic);
     }
 
-    private static MissionActions ReadMission()
+    private static MissionActions? ReadMission()
     {
         var wks = WKSManager.Instance();
         if (wks == null || !wks->IsLoaded || wks->State.CurrentMission.MissionUnitRowId == 0) return default;

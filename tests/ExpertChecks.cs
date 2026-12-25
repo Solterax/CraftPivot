@@ -40,8 +40,8 @@ static class ExpertChecks
         var hard = new RecipeStats(100, 332, 346, 11250, 31520, 60, 791, true, true);
         var opener = new State(1, 0, 0, 60, 791, CanFree: true);
         var reserve = Expert.PlanStep(hard, opener, 31500, odds, odds, null, 0);
-        if (reserve is not { ProgressReserve: true } || Solver.Replay(hard, opener, reserve.Moves)?.End != reserve.End)
-            throw new Exception("Expert setup lacks a playable progress reserve");
+        if (reserve is not { Moves: [Reflect], Recheck: true })
+            throw new Exception("Demanding expert setup missed the Reflect opener");
         var last = new State(40, 11249, 31499, 5, 0);
         if (Expert.PlanStep(hard, last, 31500, odds, odds, null, 0) != null)
             throw new Exception("Expert allowed a below-minimum finish");
@@ -59,8 +59,8 @@ static class ExpertChecks
         if (!risk.Apply(hard, center, Hasty, .84, out var hit, out _) || !hit.Expedience || hit.IQ != 5 ||
             !risk.Allowed(hard, hit, Daring) || risk.Allowed(hard, miss, Daring))
             throw new Exception("Incorrect Hasty or Daring eligibility");
-        if (risk.Allowed(hard, center with { D = 10 }, Rapid) || risk.Allowed(hard, center with { Charges = 1 }, Rapid) ||
-            risk.Allowed(hard, center with { Miracles = 1 }, Rapid) || new ExpertRisk(0).Allowed(hard, center, Rapid))
+        if (risk.Allowed(hard, center with { D = 10 }, Rapid) || risk.Allowed(hard, center with { Steady = 1 }, Rapid) ||
+            risk.Allowed(hard, center with { Heart = true }, Rapid) || new ExpertRisk(0).Allowed(hard, center, Rapid))
             throw new Exception("Risk action escaped eligibility checks");
         var near = center with { P = 10000 };
         if (risk.Allowed(hard, near, Rapid) || !risk.Allowed(hard, near, FinalAppraisal) ||
@@ -82,45 +82,55 @@ static class ExpertChecks
         var repairRoll = (double[])odds.Clone();
         repairRoll[(int)Condition.Normal] = .85;
         repairRoll[(int)Condition.Pliant] = .15;
-        Plan? Aqueduct(State state, uint id = 38252, bool enabled = true, int cp = 791, int target = 31520) =>
+        Plan? Demanding(State state, int cp = 791, int target = 31520) =>
             Expert.PlanStep(hard with { MaxCp = cp, Target = target }, state, 31500, odds, repairRoll, null, 0,
-                tuning: ExpertRisk.Classic, recipeId: id, specialistEnabled: enabled);
+                tuning: ExpertRisk.Classic);
         var stacked = center with { IQ = 10, P = 11249 };
-        if (Aqueduct(stacked) is not { Moves: [Hasty], Recheck: true } ||
-            Aqueduct(stacked with { Expedience = true }, target: 31500)?.Moves is not [Daring] ||
-            Aqueduct(stacked with { Condition = Condition.Pliant, D = 10 })?.Moves is not [FullMend] ||
-            Aqueduct(near with { IQ = 10 })?.Moves is not [FinalAppraisal] ||
-            Aqueduct(last with { Q = 31500 })?.Moves is not [Basic])
-            throw new Exception("Aqueduct setup or finish changed");
+        if (Demanding(stacked) is not { Moves: [Hasty], Recheck: true } ||
+            Demanding(stacked with { Expedience = true }, target: 31500)?.Moves is not [Daring] ||
+            Demanding(stacked with { Condition = Condition.Pliant, D = 10 })?.Moves is not [FullMend] ||
+            Demanding(near with { IQ = 10 })?.Moves is not [FinalAppraisal] ||
+            Demanding(last with { Q = 31500 })?.Moves is not [Basic])
+            throw new Exception("Demanding expert setup or finish changed");
         var setup = stacked with { Condition = Condition.Normal, Cp = 400, D = 30, Manip = 0, IQ = 5 };
-        if (Aqueduct(setup with { Condition = Condition.Good })?.Moves is not [Tricks] ||
-            Aqueduct(setup with { Condition = Condition.Good, IQ = 8 })?.Moves is not [Precise] ||
-            Aqueduct(setup with { Step = 2, P = 0, Inn = 0 })?.Moves is not [Veneration] ||
-            Aqueduct(setup with { Combo = Observe }) is not { Moves: [Hasty], Recheck: true } ||
-            Aqueduct(setup with { D = 10, Manip = 2, IQ = 10 })?.Moves is not [Observe])
-            throw new Exception("Aqueduct setup lost its CP or durability priorities");
+        if (Demanding(setup with { Condition = Condition.Good })?.Moves is not [Tricks] ||
+            Demanding(setup with { Condition = Condition.Good, IQ = 8 })?.Moves is not [Precise] ||
+            Demanding(setup with { Step = 2, P = 0, Inn = 0 })?.Moves is not [Veneration] ||
+            Demanding(setup with { Combo = Observe }) is not { Moves: [Hasty], Recheck: true } ||
+            Demanding(setup with { D = 10, Manip = 2, IQ = 10 })?.Moves is not [Observe])
+            throw new Exception("Demanding expert setup lost its CP or durability priorities");
 
         var strained = setup with { D = 10, Cp = 210, CanFree = false, Special = new(1, true, false, false) };
         var noDiscount = Expert.PlanStep(hard, strained, 31500, odds, odds, null, 0,
-            tuning: ExpertRisk.Classic, recipeId: 38252, specialistEnabled: true);
+            tuning: ExpertRisk.Classic);
         if (noDiscount?.Moves is not [FullMend])
             throw new Exception("Do not spend a delineation rerolling for an unavailable repair discount");
-        if (Aqueduct(strained) is not { Moves: [CarefulObservation], Recheck: true, End.Special.Stock: 0 } ||
-            Aqueduct(strained with { Special = default })?.Moves is not [FullMend] ||
-            Aqueduct(strained with { Cp = 700 })?.Moves is not [FullMend] ||
-            Aqueduct(strained with { Heart = true }) is not { Moves: [Tricks], Recheck: true, End.Cp: 230 })
-            throw new Exception("Aqueduct recovery ignored the CP budget or specialist availability");
+        if (Demanding(strained) is not { Moves: [CarefulObservation], Recheck: true, End.Special.Stock: 0 } ||
+            Demanding(strained with { Special = default })?.Moves is not [FullMend] ||
+            Demanding(strained with { Cp = 700 })?.Moves is not [FullMend] ||
+            Demanding(strained with { Heart = true }) is not { Moves: [Tricks], Recheck: true, End.Cp: 230 })
+            throw new Exception("Demanding expert recovery ignored the CP budget or specialist availability");
 
         var recovery = stacked with { Step = 58, Q = 25000, Cp = 80, D = 30, Condition = Condition.Normal };
-        if (Aqueduct(recovery) is not { Moves: [Hasty], Recheck: true } ||
-            Aqueduct(recovery with { Expedience = true })?.Moves is not [Daring] ||
-            Aqueduct(recovery with { Inn = 0 })?.Moves is not [Innovation] ||
-            Aqueduct(recovery with { Cp = 0, IQ = 0, D = 15, Manip = 0, CanFree = false })?.Moves is not [Hasty] ||
-            Aqueduct(last) != null)
-            throw new Exception("Aqueduct recovery failed to use spare durability or guard the minimum");
-        foreach (var fallback in new[] { Aqueduct(opener, id: 1), Aqueduct(opener, enabled: false), Aqueduct(opener, cp: 790) })
-            if (fallback is not { ProgressReserve: true })
-                throw new Exception("Aqueduct setup escaped its profile");
+        if (Demanding(recovery) is not { Moves: [Hasty], Recheck: true } ||
+            Demanding(recovery with { Expedience = true })?.Moves is not [Daring] ||
+            Demanding(recovery with { Inn = 0 })?.Moves is not [Innovation] ||
+            Demanding(recovery with { Cp = 0, IQ = 0, D = 15, Manip = 0, CanFree = false })?.Moves is not [Hasty] ||
+            Demanding(last) != null)
+            throw new Exception("Demanding expert recovery failed to use spare durability or guard the minimum");
+        var cosmic = opener with { Step = 2, IQ = 2, Charges = 1, D = 50 };
+        if (Demanding(cosmic, cp: 790)?.Moves is not [Veneration] ||
+            Demanding(cosmic with { Ven = 4 })?.Moves is not [Steady] ||
+            Demanding(cosmic with { Charges = 0, Ven = 3, Steady = 3 })?.Moves is not [Rapid] ||
+            Demanding(cosmic with { Charges = 0, Miracles = 1 })?.Moves is not [Miracle] ||
+            ExpertRisk.Chance(cosmic with { Steady = 2 }, Rapid) != 1 ||
+            !risk.Allowed(hard, center with { MiracleActive = true }, Rapid) ||
+            risk.Allowed(hard, center with { MiracleActive = true, D = 5 }, Rapid))
+            throw new Exception("Duty setup or failure safety changed");
+        var other = hard with { BaseP = 350, BaseQ = 360, Durability = 70, MaxCp = 804, EnhancedGood = false, Goal = 12500, Target = 33500 };
+        if (Expert.PlanStep(other, opener, 33500, odds, odds, null, 0)?.Moves is not [Reflect] ||
+            ExpertRisk.Demanding(other, 0) || ExpertRisk.Demanding(other with { Level = 90 }, 33500))
+            throw new Exception("Expert difficulty routing ignored stats or mandatory quality");
         var option = center with { Special = new(5, true, true, true), Inn = 0, Combo = Touch, Condition = Condition.Primed };
         if (!ExpertRisk.Activate(option, QuickInnovation, out var qi) || qi.Inn != 3 || qi.Special.Stock != 4 ||
             qi.Combo != None || qi.Step != option.Step || ExpertRisk.Activate(qi, QuickInnovation, out _))

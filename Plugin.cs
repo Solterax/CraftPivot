@@ -128,7 +128,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     private (RecipeStats, State)? Read()
     {
         var player = objects.LocalPlayer;
-        mission = player == null ? default : ReadMission();
+        var observedMission = player == null ? null : ReadMission();
+        mission = observedMission ?? default;
         transitioning = false;
         var ui = (AddonSynthesis*)gui.GetAddonByName("Synthesis").Address;
         if (ui == null || !ui->IsVisible || player == null)
@@ -222,8 +223,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         bool Lit(int i) => actions[i] != 0 && am->IsActionHighlighted(ActionType.CraftAction, actions[i]);
         s.Combo = Lit(0) ? Move.Touch : Lit(1) ? Move.Standard : Move.None;
         s.CanFree = level >= 100 && !s.Free && actions[2] != 0 && am->GetActionStatus(ActionType.CraftAction, actions[2]) == 0;
-        s.Miracles = miracles.Available(mission.Miracle, config.Miracle);
-        s.Charges = steady.Available(mission.Steady, config.Steady);
+        s.Miracles = miracles.Available(observedMission?.Miracle, config.Miracle);
+        s.Charges = steady.Available(observedMission?.Steady, config.Steady);
         s.Special = Availability(job, level, inv, am, s);
         live ??= book.Find((int)id, recipe.ItemResult.Value.Name.ToString(), table.ConditionsFlag, recipe.IsExpert, level >= 63);
         activity.Observe((int)id, step, v[1].Type == FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.Bool && v[1].Byte == 1, auto.Continuous, Environment.TickCount64, s.Special.Stock, miracles.Used, steady.Used);
@@ -298,7 +299,6 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                         : null;
                     // Live action availability takes priority over an inferred inventory change.
                     var expertState = input.S with { Special = input.S.Special with { Observations = Math.Max(1, 3 - observationsUsed) } };
-                    bool specialistEnabled = config.Delineations && input.S.Special != default;
                     int tuning = config.ExperimentalExpertSearch ? 0 : ExpertRisk.Classic;
                     var measure = measurement = new Measurement();
                     pending = Task.Run(() =>
@@ -310,7 +310,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                         if (result == null && expert)
                         {
                             measure.Stage = "Planning expert craft";
-                            result = Expert.PlanStep(input.R, expertState, required, odds, rerollOdds, tail, waits, token, resin, transitions, rerolls, tuning, activeRecipe, specialistEnabled);
+                            result = Expert.PlanStep(input.R, expertState, required, odds, rerollOdds, tail, waits, token, resin, transitions, rerolls, tuning);
                         }
                         else if (result == null)
                         {

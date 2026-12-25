@@ -215,6 +215,7 @@ public sealed partial class Plugin
                 ImGui.AlignTextToFramePadding();
                 ImGui.TextColored(Good, status);
             }
+            DutyControls();
             if (ImGui.BeginChild("##details", Vector2.Zero, false))
             {
                 if (!context.Live && (context.Selection != null || preparation != null)) PreparationControls(now);
@@ -267,8 +268,8 @@ public sealed partial class Plugin
             ImGui.SetTooltip("The five strategies focus on progress, Inner Quiet,\n" +
                 "saving durability, using favorable conditions\n" +
                 "or saving delineations.\n\n" +
-                "Leave this off to use the specialist strategy\n" +
-                "for Crumbling Aqueduct Resin.");
+                "Both modes use the same expert setup.\n" +
+                "This option expands the search near the finish.");
         ImGui.PushTextWrapPos(0);
         try
         {
@@ -304,19 +305,30 @@ public sealed partial class Plugin
         }
         if (config.TimingMode == 2) ImGui.TextDisabled("2s for most buffs, 3s for other actions.");
         if (config.TimingMode != 0) ImGui.TextDisabled("Longer waits can cost Miracle time.");
-        if (mission.Miracle > 0 || mission.Steady > 0)
-            ImGui.TextDisabled("Uses per craft   ·   0 disables");
-        if (mission.Miracle > 0)
-        {
-            ImGui.SetNextItemWidth(Unit * 11);
-            edit |= ImGui.SliderInt("Material Miracle", ref config.Miracle, 0, 5, "%d", ImGuiSliderFlags.AlwaysClamp);
-        }
-        if (mission.Steady > 0)
-        {
-            ImGui.SetNextItemWidth(Unit * 11);
-            edit |= ImGui.SliderInt("Stellar Steady Hand", ref config.Steady, 0, 5, "%d", ImGuiSliderFlags.AlwaysClamp);
-        }
         if (edit) { auto.Stop(); Stop(); pi.SavePluginConfig(config); }
+    }
+
+    private void DutyControls()
+    {
+        if (mission.Miracle <= 0 && mission.Steady <= 0) return;
+        ImGui.Separator();
+        Pair("Duty actions", "Uses per craft   ·   0 disables", Gold, Muted);
+        bool edit = false;
+        void Limit(string name, int charges, ref int limit)
+        {
+            if (charges <= 0) return;
+            ImGui.SetNextItemWidth(Math.Clamp(Width - Unit * 14, Unit * 5, Unit * 10));
+            edit |= ImGui.SliderInt(name, ref limit, 0, 5, "%d", ImGuiSliderFlags.AlwaysClamp);
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip($"{charges} mission charges left. Set the maximum per craft.\nChanging the limit stops Auto and recalculates the next step.");
+        }
+        Limit("Material Miracle", mission.Miracle, ref config.Miracle);
+        Limit("Stellar Steady Hand", mission.Steady, ref config.Steady);
+        if (!edit) return;
+        auto.Stop();
+        previous = null;
+        Stop();
+        pi.SavePluginConfig(config);
     }
 
     private void StepReason(Plan? plan)

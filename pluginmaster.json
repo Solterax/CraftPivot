@@ -3,7 +3,7 @@
     "Author": "Solterax",
     "Name": "Craft Pivot",
     "InternalName": "CraftPivot",
-    "AssemblyVersion": "0.14.1.0",
+    "AssemblyVersion": "0.15.0.0",
     "Description": "Start Crafting supports a repeat count and saved inventory food and medicine. Compare a local Raphael CLI macro in /craftpivot raphael and choose fastest, custom or macro timing. Open a normal or Cosmic recipe to preview it. Use next step executes one suggestion during synthesis. Compares touch combos with condition opportunities and lets you cap each Stellar action per craft. Use /craftpivot for settings and Appearance, /craftpivot stats for conditions and activity, or /craftpivot perf for performance. Specialist delineation spending is opt-in. Experimental estimates. Start Auto for one craft or follow suggestions manually. Use /craftpivot stop to stop.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/Solterax/CraftPivot",
@@ -19,9 +19,9 @@
     "LoadPriority": 0,
     "Punchline": "Recalculate crafting rotations after every step, including Cosmic Exploration.",
     "AcceptsFeedback": true,
-    "LastUpdate": "1798225128",
-    "Changelog": "Skip waits for discounted repairs on expert recipes that cannot roll Pliant, including Oizys Essentials. Favor available repairs at critical durability. Keep Material Miracle conditions separate from normal steps and rerolls.",
-    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.14.1/CraftPivot-plugin.zip",
-    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.14.1/CraftPivot-plugin.zip"
+    "LastUpdate": "1798226143",
+    "Changelog": "Select the demanding expert strategy by progress and quality requirements across jobs and equipment. Plan around Material Miracle and Stellar Steady Hand. Adjust charged duty action limits on the main crafting panel. Changing a limit stops Auto and refreshes the recommendation.",
+    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.15.0/CraftPivot-plugin.zip",
+    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.15.0/CraftPivot-plugin.zip"
   }
 ]
