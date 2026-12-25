@@ -1,11 +1,11 @@
 namespace CraftPivot;
 
-readonly record struct Specialist(int Stock, bool Reroll, bool Heart, bool Quick)
+readonly record struct Specialist(int Stock, bool Reroll, bool Heart, bool Quick, int Observations = 3)
 {
     public static bool CostsItem(Move m) => m is Move.CarefulObservation or Move.HeartAndSoul or Move.QuickInnovation;
     public bool Can(Move m) => Stock > 0 && (m switch
     {
-        Move.CarefulObservation => Reroll,
+        Move.CarefulObservation => Reroll && Observations > 0,
         Move.HeartAndSoul => Heart,
         Move.QuickInnovation => Quick,
         _ => false

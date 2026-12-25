@@ -88,7 +88,7 @@ static class Expert
     }
 
     internal static Plan? PlanStep(RecipeStats r, State s, int minimum, double[] odds, double[] rerollOdds,
-        Move[]? previous, int waits, CancellationToken token = default, bool resin = false, double[][]? transitions = null)
+        Move[]? previous, int waits, CancellationToken token = default, bool resin = false, double[][]? transitions = null, double[][]? rerolls = null)
     {
         token.ThrowIfCancellationRequested();
         // Very high mandatory quality demands multiple favorable conditions.
@@ -96,7 +96,7 @@ static class Expert
         if (!resin && ExpertRisk.Eligible(r, s, minimum))
         {
             var safe = PlanHardRecipe();
-            return transitions == null ? safe : new ExpertRisk(minimum).Improve(r, s, safe, transitions, token);
+            return transitions == null ? safe : new ExpertRisk(minimum).Improve(r, s, safe, transitions, rerolls ?? transitions, waits, token);
         }
 
         Plan? PlanHardRecipe()

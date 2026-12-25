@@ -79,6 +79,36 @@ static class ExpertChecks
             throw new Exception("Hard expert recipe missed Reflect opener");
         if (Expert.PlanStep(hard, last with { Q = 31500 }, 31500, odds, odds, [Basic], 0, transitions: transitions)?.Moves is not [Basic])
             throw new Exception("Risk displaced a passing finish");
+        var option = center with { Special = new(5, true, true, true), Inn = 0, Combo = Touch, Condition = Condition.Primed };
+        if (!ExpertRisk.Activate(option, QuickInnovation, out var qi) || qi.Inn != 3 || qi.Special.Stock != 4 ||
+            qi.Combo != None || qi.Step != option.Step || ExpertRisk.Activate(qi, QuickInnovation, out _))
+            throw new Exception("Invalid Quick Innovation simulation");
+        if (!ExpertRisk.Activate(qi, HeartAndSoul, out var hs) || !hs.Heart || hs.Special.Stock != 3 ||
+            ExpertRisk.Activate(hs, HeartAndSoul, out _))
+            throw new Exception("Heart and Soul repeated");
+        var roll = option;
+        for (int i = 0; i < 3; i++)
+        {
+            if (!ExpertRisk.Activate(roll, CarefulObservation, out var changed) || changed.Step != roll.Step)
+                throw new Exception("Observation used a step");
+            roll = changed;
+        }
+        if (roll.Special.Stock != 2 || ExpertRisk.Activate(roll, CarefulObservation, out _) ||
+            ExpertRisk.Activate(option with { Special = new(0, true, true, true) }, QuickInnovation, out _))
+            throw new Exception("Specialist budget exceeded");
+        if (ExpertRisk.FinishCost(hard, near with { P = 11249 }) != (Basic, 0) ||
+            ExpertRisk.FinishCost(hard, near with { P = 10750 }) != (Careful, 7))
+            throw new Exception("Incorrect remaining synthesis reserve");
+        var endgame = option with { P = 11249, IQ = 10, GS = 2, Cp = 24, Condition = Condition.Good, Q = 23100 };
+        var without = Solver.Replay(hard, endgame, [Blessing, Basic])!;
+        var boosted = risk.Improve(hard, endgame, without, transitions, transitions, 0, default);
+        if (boosted?.Moves[0] != QuickInnovation)
+            throw new Exception("Missed a guaranteed boosted Good Blessing");
+        var free = endgame with { Q = 25000 };
+        var pass = Solver.Replay(hard, free, [Blessing, Basic])!;
+        if (risk.Improve(hard, free, pass, transitions, transitions, 0, default) != pass)
+            throw new Exception("Displaced a guaranteed free finish");
+
         var steady = s with { Steady = 1, Cp = 0 };
         var duty = Solver.Replay(r, steady, [Hasty, Basic])!;
         if (Expert.Choose(r, steady, duty, 200, odds, odds) != duty)

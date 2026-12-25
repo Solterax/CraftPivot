@@ -65,7 +65,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     private Move[]? previous;
     private int previousStep;
     private State? lastExpertStep;
-    private int observeRun;
+    private int observeRun, observationsUsed;
+    private State? previousSpecial;
     private static readonly uint[] Quests = [67979, 68153, 68132, 68137, 68147, 67969, 67974, 68142];
 
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, IGameGui gui, IObjectTable objects,
@@ -161,6 +162,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
             book.End();
             live = null;
             previous = null;
+            previousSpecial = null;
+            observationsUsed = 0;
             lastExpertStep = null;
             observeRun = 0;
             recipeId = (int)id;
@@ -263,6 +266,10 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                     var token = cancel.Token;
                     var tail = previous != null && previousStep + 1 == input.S.Step ? previous[1..] : null;
                     bool resin = recipeId == 37987 && config.Miracle == 1 && (input.S.Miracles == 1 || miracles.Used == 1 || input.S.MiracleActive);
+                    if (previousSpecial is { } before && before.Step == input.S.Step && before.Special.Stock == input.S.Special.Stock + 1 &&
+                        before.Heart == input.S.Heart && before.Inn == input.S.Inn && before.MiracleActive == input.S.MiracleActive)
+                        observationsUsed = Math.Min(3, observationsUsed + 1);
+                    previousSpecial = input.S;
                     book.See(live!, input.S);
                     if (book.Unsaved >= 25) SaveHistory();
                     var odds = book.Read(live!, input.S.MiracleActive ? 1 : 0, (int)input.S.Condition, false, config.Learn).Used;
@@ -283,6 +290,11 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                     var transitions = expert && !resin && ExpertRisk.Eligible(input.R, input.S, required)
                         ? ConditionBook.All.Select(c => c == input.S.Condition ? odds : book.Read(live!, 0, (int)c, false, config.Learn).Used).ToArray()
                         : null;
+                    var rerolls = transitions != null && input.S.Special.Can(Move.CarefulObservation)
+                        ? ConditionBook.All.Select(c => c == input.S.Condition ? rerollOdds : book.Read(live!, 3, (int)c, false, config.Learn).Used).ToArray()
+                        : null;
+                    // Live action availability takes priority over an inferred inventory change.
+                    var expertState = input.S with { Special = input.S.Special with { Observations = Math.Max(1, 3 - observationsUsed) } };
                     var measure = measurement = new Measurement();
                     pending = Task.Run(() =>
                     {
@@ -293,7 +305,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                         if (result == null && expert)
                         {
                             measure.Stage = "Planning expert craft";
-                            result = Expert.PlanStep(input.R, input.S, required, odds, rerollOdds, tail, waits, token, resin, transitions);
+                            result = Expert.PlanStep(input.R, expertState, required, odds, rerollOdds, tail, waits, token, resin, transitions, rerolls);
                         }
                         else if (result == null)
                         {

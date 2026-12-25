@@ -4,7 +4,7 @@ using static CraftPivot.Condition;
 
 if (args is ["expert", var samples, var seed, var mode, var workers, var path])
 {
-    ExpertBenchmark.Run(int.Parse(samples), int.Parse(seed), mode == "new", int.Parse(workers), path);
+    ExpertBenchmark.Run(int.Parse(samples), int.Parse(seed), mode is "new" or "specialist", int.Parse(workers), path, mode == "specialist");
     return;
 }
 if (args is ["reliable"]) { ReliableChecks.Cli(); return; }

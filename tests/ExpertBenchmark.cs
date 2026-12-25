@@ -17,10 +17,10 @@ static class ExpertBenchmark
 
     private enum Outcome { Success, Stalled, Blocked, StepLimit }
     private readonly record struct Result(Outcome Outcome, int Quality, int Steps, int Progress,
-        int Cp, int D, int MaxObserveStreak, double Milliseconds);
+        int Cp, int D, int MaxObserveStreak, double Milliseconds, int Heart, int Quick, int Rerolls, int Delineations);
 
     internal static void Run(int count, int seed = 20000, bool newOnly = false,
-        int maxDegree = 3, string? csvPath = null)
+        int maxDegree = 3, string? csvPath = null, bool specialist = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
         if (count > (newOnly ? 2000 : 1000)) throw new ArgumentOutOfRangeException(nameof(count), "Limit runs to 2,000 total attempts.");
@@ -42,18 +42,19 @@ static class ExpertBenchmark
             0,0,0,0,0,3,0,0,0,0,0
         ];
         var odds = ConditionBook.All.Select(c => book.Read(row, 0, (int)c).Used).ToArray();
-        Console.WriteLine($"{Macro.Input.Name}, {count} seeds starting at {seed}, no duty or specialist actions");
+        var rerolls = ConditionBook.All.Select(c => book.Read(row, 3, (int)c).Used).ToArray();
+        Console.WriteLine($"{Macro.Input.Name}, {count} seeds starting at {seed}, specialist {specialist}, no duty actions");
         using var csv = csvPath == null ? null : new StreamWriter(csvPath);
-        csv?.WriteLine("Policy,Seed,Steps,Quality,Progress,Outcome,CP,D,MaxObserveStreak,Milliseconds");
+        csv?.WriteLine("Policy,Seed,Steps,Quality,Progress,Outcome,CP,D,MaxObserveStreak,Milliseconds,Heart,Quick,Rerolls,Delineations");
         foreach (bool expert in newOnly ? new[] { true } : new[] { false, true })
         {
-            string policy = expert ? "Expert" : "Baseline";
+            string policy = expert ? specialist ? "Specialist" : "Expert" : "Baseline";
             var results = new Result[count];
             int done = 0;
             var clock = Stopwatch.StartNew();
             Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = maxDegree }, i =>
             {
-                results[i] = Simulate(checked(seed + i), expert, odds);
+                results[i] = Simulate(checked(seed + i), expert, odds, rerolls, specialist);
                 int n = Interlocked.Increment(ref done);
                 if (n % 500 == 0) Console.WriteLine($"{policy} {n}/{count} in {clock.Elapsed.TotalSeconds:F1}s");
             });
@@ -64,7 +65,7 @@ static class ExpertBenchmark
                 {
                     var x = results[i];
                     csv.WriteLine(FormattableString.Invariant(
-                        $"{policy},{seed + i},{x.Steps},{x.Quality},{x.Progress},{x.Outcome},{x.Cp},{x.D},{x.MaxObserveStreak},{x.Milliseconds:F3}"));
+                        $"{policy},{seed + i},{x.Steps},{x.Quality},{x.Progress},{x.Outcome},{x.Cp},{x.D},{x.MaxObserveStreak},{x.Milliseconds:F3},{x.Heart},{x.Quick},{x.Rerolls},{x.Delineations}"));
                 }
                 csv.Flush();
             }
@@ -77,22 +78,24 @@ static class ExpertBenchmark
         }
     }
 
-    private static Result Simulate(int seed, bool expert, double[][] odds)
+    private static Result Simulate(int seed, bool expert, double[][] odds, double[][] rerolls, bool specialist)
     {
         var start = Stopwatch.GetTimestamp();
-        int streak = 0, longest = 0;
+        int streak = 0, longest = 0, heart = 0, quick = 0, observations = 0;
+        var extra = new Random(seed ^ 0x7842af33);
         var random = new Random(seed);
         var actions = new Random(seed ^ 0x3769a234);
         var risk = new ExpertRisk(Minimum);
         State s = new(1, 0, 0, Stats.Durability, Stats.MaxCp, CanFree: true);
         Result End(Outcome outcome) => new(outcome, Math.Min(s.Q, Stats.Target), s.Step - 1,
-            s.P, s.Cp, s.D, longest, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            s.P, s.Cp, s.D, longest, Stopwatch.GetElapsedTime(start).TotalMilliseconds, heart, quick, observations, heart + quick + observations);
         Move[]? tail = null;
         while (s.Step <= Limit)
         {
+            if (specialist) s.Special = new(5 - heart - quick - observations, observations < 3, heart == 0 && !s.Heart, quick == 0 && s.Inn == 0, 3 - observations);
             var rates = odds[(int)s.Condition];
             var plan = ReliableRotation.Check(Macro, Recipe, Stats, s, Flags, true);
-            if (plan == null && expert) plan = Expert.PlanStep(Stats, s, Minimum, rates, rates, tail, streak, transitions: odds);
+            if (plan == null && expert) plan = Expert.PlanStep(Stats, s, Minimum, rates, rerolls[(int)s.Condition], tail, streak, transitions: odds, rerolls: rerolls);
             else if (plan == null)
             {
                 plan = Solver.Solve(Stats, s, previous: tail);
@@ -103,6 +106,27 @@ static class ExpertBenchmark
             }
             if (plan == null) return End(Outcome.Stalled);
             var skill = Solver.Skills[(int)plan.Moves[0] - 1];
+            if (Specialist.CostsItem(skill.Id))
+            {
+                if (!s.Special.Can(skill.Id)) throw new Exception("Unavailable specialist skill");
+                s.Combo = None;
+                tail = null;
+                switch (skill.Id)
+                {
+                    case HeartAndSoul: heart++; s.Heart = true; break;
+                    case QuickInnovation: quick++; s.Inn = s.Condition == Condition.Primed ? 3 : 1; break;
+                    case CarefulObservation:
+                        observations++;
+                        double reroll = extra.NextDouble();
+                        var chances = rerolls[(int)s.Condition];
+                        foreach (var c in ConditionBook.All)
+                        {
+                            if ((reroll -= chances[(int)c]) < 0) { s.Condition = c; break; }
+                        }
+                        break;
+                }
+                continue;
+            }
             if (skill.Id == FinalAppraisal)
             {
                 if (!plan.Recheck || !risk.Allowed(Stats, s, skill.Id))
