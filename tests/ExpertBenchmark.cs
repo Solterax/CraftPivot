@@ -19,11 +19,8 @@ static class ExpertBenchmark
     private readonly record struct Result(Outcome Outcome, int Quality, int Steps, int Progress,
         int Cp, int D, int MaxObserveStreak, double Milliseconds, int Heart, int Quick, int Rerolls, int Delineations);
 
-    internal static void Run(int count, int seed = 20000, bool newOnly = false,
-        int maxDegree = 3, string? csvPath = null, bool specialist = false)
+    private static (double[][] Odds, double[][] Rerolls) Conditions()
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
-        if (count > (newOnly ? 2000 : 1000)) throw new ArgumentOutOfRangeException(nameof(count), "Limit runs to 2,000 total attempts.");
         var book = new ConditionBook([]);
         var row = book.Find(Recipe, Macro.Input.Name, Flags, true, true);
         // Aggregate transitions from two trial syntheses, blended with the expert prior.
@@ -43,6 +40,45 @@ static class ExpertBenchmark
         ];
         var odds = ConditionBook.All.Select(c => book.Read(row, 0, (int)c).Used).ToArray();
         var rerolls = ConditionBook.All.Select(c => book.Read(row, 3, (int)c).Used).ToArray();
+        return (odds, rerolls);
+    }
+
+    // Use matched rolls within each round. Only the strongest challenger sees
+    // the validation seeds, and neither round touches the comparison sample.
+    internal static void Tune()
+    {
+        const int count = 40, training = 412000, validation = 413000;
+        var (odds, rerolls) = Conditions();
+        (int Profile, int Wins, int Caps, int Items, int Steps) Measure(int profile, int seed)
+        {
+            var results = new Result[count];
+            Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = 6 }, i =>
+                results[i] = Simulate(seed + i, true, odds, rerolls, true, profile));
+            int wins = results.Count(r => r.Outcome == Outcome.Success);
+            int caps = results.Count(r => r.Outcome == Outcome.Success && r.Quality == Stats.Target);
+            int items = results.Sum(r => r.Delineations), steps = results.Sum(r => r.Steps);
+            Console.WriteLine($"Seeds {seed}-{seed + count - 1}   Profile {profile}   Success {wins}/{count}   " +
+                $"Max quality {caps}   Delineations {items}   Steps {steps}");
+            return (profile, wins, caps, items, steps);
+        }
+
+        Measure(0, training);
+        var challenger = new[] { Measure(1, training), Measure(2, training) }
+            .OrderByDescending(x => x.Wins).ThenByDescending(x => x.Caps)
+            .ThenBy(x => x.Items).ThenBy(x => x.Steps).First();
+        var baseline = Measure(0, validation);
+        var candidate = Measure(challenger.Profile, validation);
+        bool improved = candidate.Wins > baseline.Wins ||
+            candidate.Wins == baseline.Wins && candidate.Caps > baseline.Caps && candidate.Items <= baseline.Items;
+        Console.WriteLine($"Recommended profile {(improved ? candidate.Profile : baseline.Profile)}   Total attempts {count * 5}");
+    }
+
+    internal static void Run(int count, int seed = 20000, bool newOnly = false,
+        int maxDegree = 3, string? csvPath = null, bool specialist = false, bool classic = false)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
+        if (count > (newOnly ? 2000 : 1000)) throw new ArgumentOutOfRangeException(nameof(count), "Limit runs to 2,000 total attempts.");
+        var (odds, rerolls) = Conditions();
         Console.WriteLine($"{Macro.Input.Name}, {count} seeds starting at {seed}, specialist {specialist}, no duty actions");
         using var csv = csvPath == null ? null : new StreamWriter(csvPath);
         csv?.WriteLine("Policy,Seed,Steps,Quality,Progress,Outcome,CP,D,MaxObserveStreak,Milliseconds,Heart,Quick,Rerolls,Delineations");
@@ -54,7 +90,7 @@ static class ExpertBenchmark
             var clock = Stopwatch.StartNew();
             Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = maxDegree }, i =>
             {
-                results[i] = Simulate(checked(seed + i), expert, odds, rerolls, specialist);
+                results[i] = Simulate(checked(seed + i), expert, odds, rerolls, specialist, classic ? ExpertRisk.Classic : null);
                 int n = Interlocked.Increment(ref done);
                 if (n % 500 == 0) Console.WriteLine($"{policy} {n}/{count} in {clock.Elapsed.TotalSeconds:F1}s");
             });
@@ -78,7 +114,7 @@ static class ExpertBenchmark
         }
     }
 
-    private static Result Simulate(int seed, bool expert, double[][] odds, double[][] rerolls, bool specialist)
+    private static Result Simulate(int seed, bool expert, double[][] odds, double[][] rerolls, bool specialist, int? tuning = null)
     {
         var start = Stopwatch.GetTimestamp();
         int streak = 0, longest = 0, heart = 0, quick = 0, observations = 0;
@@ -95,7 +131,13 @@ static class ExpertBenchmark
             if (specialist) s.Special = new(5 - heart - quick - observations, observations < 3, heart == 0 && !s.Heart, quick == 0 && s.Inn == 0, 3 - observations);
             var rates = odds[(int)s.Condition];
             var plan = ReliableRotation.Check(Macro, Recipe, Stats, s, Flags, true);
-            if (plan == null && expert) plan = Expert.PlanStep(Stats, s, Minimum, rates, rerolls[(int)s.Condition], tail, streak, transitions: odds, rerolls: rerolls);
+            if (plan == null && expert)
+            {
+                var reroll = rerolls[(int)s.Condition];
+                plan = tuning is int profile
+                    ? Expert.PlanStep(Stats, s, Minimum, rates, reroll, tail, streak, transitions: odds, rerolls: rerolls, tuning: profile)
+                    : Expert.PlanStep(Stats, s, Minimum, rates, reroll, tail, streak, transitions: odds, rerolls: rerolls);
+            }
             else if (plan == null)
             {
                 plan = Solver.Solve(Stats, s, previous: tail);

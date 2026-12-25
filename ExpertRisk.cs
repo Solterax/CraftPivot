@@ -92,9 +92,75 @@ readonly struct ExpertRisk(int minimum)
         return true;
     }
 
+    // Each policy proposes a first action and supplies follow-up decisions in
+    // the same share of every candidate's paired trials.
+    internal const int Classic = -1;
+    private enum Strategy { Progress, Stacks, Durability, Conditions, SaveSpecialist, Classic }
+
+    private static Move Propose(RecipeStats r, State s, Strategy policy, int waits)
+    {
+        if (s.Cp < 115 || s.GS != 0 || s.Q >= r.Target - 22 * r.BaseQ) return None;
+        bool sturdy = s.Condition is Sturdy or Robust;
+        bool good = s.Condition is Good or Excellent;
+        bool touch = s.Free || s.D > (sturdy ? 5 : 10);
+        bool progress = r.Goal - s.P > r.BaseP * 180 / 100;
+        if (s.Condition == Pliant && s.D <= 30) return Rules(r, s);
+        switch (policy)
+        {
+            case Strategy.Progress when progress && touch:
+                if (good && r.Goal - s.P > 4 * r.BaseP) return Intensive;
+                if (s.Ven == 0 && r.Goal - s.P > 10 * r.BaseP && s.Condition is Normal or Primed) return Veneration;
+                if (!good && !s.Free && (s.Ven > 0 || s.Condition is Malleable or Centered || sturdy)) return Rapid;
+                break;
+            case Strategy.Stacks when s.IQ < 10 && touch:
+                if (good) return Precise;
+                if (s.Combo == Touch && s.IQ <= 8) return Refined;
+                if (s.Condition == Centered) return s.Expedience ? Daring : Hasty;
+                if (sturdy && s.D > 10 && s.Inn > 0) return Prep;
+                if (s.IQ < 7 && s.D > 20 && s.Condition == Normal) return Touch;
+                break;
+            case Strategy.Durability:
+                if (s.Condition == Primed && s.D <= 35 && s.Manip == 0 && s.Cp > 190) return Manipulation;
+                if (s.D <= 15 && s.Manip == 0 && s.Condition == Normal && waits < 3 && s.Cp > 145) return Observe;
+                if (s.D <= 20 && s.IQ == 10 && s.Inn > 0) return Finesse;
+                if (s.D <= 20 && s.Waste == 0 && s.D > 5 && !good && s.Inn > 0) return Prudent;
+                break;
+            case Strategy.Conditions:
+                if (s.Condition == Primed && s.Inn == 0) return Innovation;
+                if (good && s.IQ >= 8 && s.Inn == 0 && s.Cp <= r.MaxCp - 20) return Tricks;
+                if (good && touch) return Precise;
+                if (sturdy && touch && s.Inn > 0 && s.D > 10) return Prep;
+                if (progress && touch && s.Condition is Malleable or Centered) return Rapid;
+                break;
+            case Strategy.SaveSpecialist:
+                if (good && s.Cp <= r.MaxCp - 20 && s.Inn == 0) return Tricks;
+                if (s.Inn == 0 && s.IQ >= 5 && s.D > 15 && !good) return Innovation;
+                if (s.Combo is Standard or Observe && touch) return Advanced;
+                break;
+        }
+        return None;
+    }
+
+    private static bool ValuableRoll(RecipeStats r, State s, double[] rates, int minimum)
+    {
+        if (!s.Special.Can(CarefulObservation) || s.Condition is Good or Excellent or GoodOmen) return false;
+        int gap = minimum - s.Q;
+        // A Good Blessing is worth a reroll only if it can change the outcome.
+        if (s.IQ >= 7 && s.Cp >= 24 && gap <= 27 * r.BaseQ && rates[(int)Good] + rates[(int)Excellent] > 0)
+        {
+            var ready = s with { Condition = Good };
+            if (ready.Inn == 0 && s.Special.Can(QuickInnovation)) ready.Inn = 1;
+            if (Solver.Advance(r, ready, Solver.Skills[(int)Blessing - 1], out var n) && n.Q >= minimum) return true;
+        }
+        if (s.D <= 10 && !s.Free && s.Condition is not (Sturdy or Robust) &&
+            rates[(int)Sturdy] + rates[(int)Robust] > 0 && s.D > 5) return true;
+        return s.Condition != Pliant && rates[(int)Pliant] > 0 &&
+            (s.D <= 20 && s.Manip == 0 && s.Cp is >= 44 and < 112 || s.Cp is >= 12 and < 24 && gap <= 15 * r.BaseQ);
+    }
+
     // This policy is only used inside a sample. The live solver compares
     // alternatives again after every action, including same-step buffs.
-    private Move Follow(RecipeStats r, State s, int waits)
+    private Move Follow(RecipeStats r, State s, int waits, Strategy policy, double[] chances)
     {
         var (finish, reserve) = FinishCost(r, s);
         bool good = s.Condition is Good or Excellent;
@@ -104,7 +170,7 @@ readonly struct ExpertRisk(int minimum)
         bool canTouch = s.D > cost;
         bool heart = s.Special.Can(HeartAndSoul);
         bool quick = s.Special.Can(QuickInnovation);
-        bool reroll = s.Special.Can(CarefulObservation);
+        bool reroll = policy == Strategy.Classic ? s.Special.Can(CarefulObservation) : s.Cp <= 155 && ValuableRoll(r, s, chances, minimum);
         if (s.Q >= minimum)
         {
             if (finish != None && s.Cp >= reserve) return finish;
@@ -141,6 +207,8 @@ readonly struct ExpertRisk(int minimum)
                 if (s.GS == 0 && s.IQ == 10 && cp >= 56 + buffCost && s.D <= cost + 10 && !s.CanFree) return Finesse;
             }
         }
+        var proposal = policy == Strategy.Classic ? None : Propose(r, s, policy, waits);
+        if (proposal != None) return proposal;
         var forced = Rules(r, s);
         if (forced != None) return forced;
         if (!canTouch)
@@ -170,13 +238,13 @@ readonly struct ExpertRisk(int minimum)
 
     private readonly record struct Result(bool Pass, bool Cap, int Items, int Actions, int Quality);
     private Result Sim(RecipeStats r, State start, Move first, double[][] odds, double[][] rerolls,
-        ReadOnlySpan<double> rolls, int waits)
+        ReadOnlySpan<double> rolls, int waits, Strategy policy)
     {
         State s = start;
         int count = 0, step = 0, changes = 0;
         while (step < 60 && count < 68)
         {
-            var action = count == 0 ? first : Follow(r, s, waits);
+            var action = count == 0 ? first : Follow(r, s, waits, policy, rerolls[(int)s.Condition]);
             if (action == None) break;
             count++;
             if (Specialist.CostsItem(action))
@@ -216,11 +284,12 @@ readonly struct ExpertRisk(int minimum)
     {
         public readonly Move Move = move;
         public int Wins, Caps, Items, Length, Quality;
-        public UInt128 Passing;
+        private UInt128 a, b, c, d;
+        public readonly int Changes(Candidate other) => (int)(UInt128.PopCount(a ^ other.a) + UInt128.PopCount(b ^ other.b) + UInt128.PopCount(c ^ other.c) + UInt128.PopCount(d ^ other.d));
 
         public void Add(Result result, int sample)
         {
-            if (result.Pass) { Wins++; Passing |= (UInt128)1 << sample; }
+            if (result.Pass) { Wins++; var bit = (UInt128)1 << (sample % 128); switch (sample / 128) { case 0: a |= bit; break; case 1: b |= bit; break; case 2: c |= bit; break; default: d |= bit; break; } }
             if (result.Cap) Caps++;
             Items += result.Items;
             Length += result.Actions;
@@ -268,7 +337,7 @@ readonly struct ExpertRisk(int minimum)
         return Apply(r, s, m, 0, out var n, out _) && Completion.Allowed(r, n, minimum);
     }
 
-    internal Plan? Improve(RecipeStats r, State s, Plan? safe, double[][] odds, double[][] rerolls, int waits, CancellationToken token)
+    internal Plan? Improve(RecipeStats r, State s, Plan? safe, double[][] odds, double[][] rerolls, int waits, CancellationToken token, int tuning = 0)
     {
         if (safe?.End.Q >= minimum || s.Q >= minimum || s.Step >= 95) return safe;
         var original = safe?.Moves[0] ?? None;
@@ -276,53 +345,95 @@ readonly struct ExpertRisk(int minimum)
         if (s.Step == 1)
             return Apply(r, s, Reflect, 0, out var open, out _) ? new([Reflect], open, Recheck: true) : safe;
 
-        // Always carry the incumbent into the final comparison. Use the same
-        // action, condition and reroll streams even if a branch spends an item.
+        bool expanded = tuning != Classic;
+        bool close = s.Cp <= (expanded ? 150 : 155) || s.Q >= minimum - 26 * r.BaseQ;
+        var ending = expanded && close && s.IQ >= 7 && s.Q >= minimum - 34 * r.BaseQ
+            ? new ExpertClose(r, minimum, odds, rerolls, token).Find(s, waits) : default;
+        if (ending.Pass >= 1 - 1e-9) return Select(r, s, safe, ending.Move);
+
+        // Three offline-tunable profiles adjust evidence thresholds and the
+        // value of holding a paid reroll for a more useful condition.
+        var (early, late, hold) = tuning switch
+        {
+            Classic => (2.35, 1.25, 0.0),
+            1 => (1.45, 0.85, 0.015),
+            2 => (2.65, 1.55, 0.045),
+            _ => (2.05, 1.10, 0.025)
+        };
+        bool valuable = !expanded || ValuableRoll(r, s, rerolls[(int)s.Condition], minimum);
         var anchor = safe != null && rule != None && !Specialist.CostsItem(original) && WorthTrying(r, s, rule, waits) ? rule : original;
+        if (anchor == CarefulObservation && !valuable && ending.Move != CarefulObservation)
+            anchor = ending.Move != None ? ending.Move : rule != None && WorthTrying(r, s, rule, waits) ? rule : None;
         Span<Candidate> pool = stackalloc Candidate[Solver.Skills.Length + 1];
         pool[0] = new(anchor);
         int size = 1;
+        Span<Move> proposals = stackalloc Move[5];
+        for (int i = 0; i < proposals.Length; i++) proposals[i] = expanded ? Propose(r, s, (Strategy)i, waits) : None;
         foreach (var skill in Solver.Skills)
         {
-            if (skill.Id != anchor && (skill.Id == original || WorthTrying(r, s, skill.Id, waits)))
-                pool[size++] = new(skill.Id);
+            var m = skill.Id;
+            if (m == anchor) continue;
+            if (m == CarefulObservation && !valuable && ending.Move != m) continue;
+            if (m == original || expanded && (m == ending.Move || m == CarefulObservation && valuable) || WorthTrying(r, s, m, waits))
+                pool[size++] = new(m);
         }
-        bool close = s.Cp <= 155 || s.Q >= minimum - 26 * r.BaseQ;
-        int samples = close ? 128 : 64;
+
+        // Every nominee sees 24 shared trials. Keep the incumbent, closing
+        // plan and strongest policy nominees, then fill the remaining slots.
+        int samples = expanded ? (close ? 512 : 128) : (close ? 128 : 64);
         var rng = new Random(unchecked(s.Step * 314159 + s.P * 31 + s.Q * 7 + s.Cp * 17 + s.D));
         Span<double> rolls = stackalloc double[123];
         for (int j = 0; j < samples; j++)
         {
             token.ThrowIfCancellationRequested();
-            if (j == 8)
+            if (j == (expanded ? 24 : 8))
             {
                 int used = size;
-                size = Math.Min(size, 5);
+                size = Math.Min(size, expanded ? 8 : 5);
                 for (int k = 1; k < size; k++)
                 {
                     int best = k;
                     for (int i = k + 1; i < used; i++)
-                        if (pool[i].Better(pool[best])) best = i;
+                    {
+                        bool force = pool[i].Move == ending.Move && ending.Pass > 0;
+                        bool protect = pool[best].Move == ending.Move && ending.Pass > 0;
+                        if (force || !protect && (pool[i].Better(pool[best]) ||
+                            pool[i].Wins == pool[best].Wins && proposals.IndexOf(pool[i].Move) >= 0 && proposals.IndexOf(pool[best].Move) < 0)) best = i;
+                    }
                     var tmp = pool[k]; pool[k] = pool[best]; pool[best] = tmp;
                 }
             }
             for (int i = 0; i < rolls.Length; i++) rolls[i] = rng.NextDouble();
+            var policy = expanded ? (Strategy)(j % 5) : Strategy.Classic;
             for (int k = 0; k < size; k++)
-                pool[k].Add(Sim(r, s, pool[k].Move, odds, rerolls, rolls, waits), j);
+                pool[k].Add(Sim(r, s, pool[k].Move, odds, rerolls, rolls, waits, policy), j);
         }
         var winner = pool[0];
         for (int k = 1; k < size; k++)
         {
             var c = pool[k];
             if (!c.Better(winner) || c.Wins == 0) continue;
-            // Do not chase sampling noise while a craft is still far from its
-            // finish. Count only paired trials whose success changed.
-            int changed = (int)UInt128.PopCount(c.Passing ^ pool[0].Passing);
-            if (changed > 0 && c.Wins - pool[0].Wins < (close ? 1.25 : 2.35) * Math.Sqrt(changed)) continue;
+            int changed = c.Changes(pool[0]);
+            double gain = c.Wins - pool[0].Wins;
+            if (changed > 0 && gain < (close ? late : early) * Math.Sqrt(changed)) continue;
+            if (c.Move == CarefulObservation && ending.Move != c.Move && gain < hold * samples) continue;
             winner = c;
         }
-        var pick = winner.Move;
-        if (pick == original || winner.Wins == 0 && safe == null) return safe;
+        // The enumerated window can outperform the simplified rollout policy.
+        var pick = ending.Pass > 0 && ending.Pass >= winner.Wins / (double)samples ? ending.Move : winner.Move;
+        if (pick == None)
+        {
+            if (original != CarefulObservation || valuable) return safe;
+            // Keep a legal unpaid route if the old policy proposed a reroll
+            // that does not materially change the chance of finishing.
+            return Solver.Forecast(r, s, token) is { Moves.Length: > 1 } backup ? backup : null;
+        }
+        return Select(r, s, safe, pick);
+    }
+
+    private Plan? Select(RecipeStats r, State s, Plan? safe, Move pick)
+    {
+        if (pick == safe?.Moves[0]) return safe;
         if (Specialist.CostsItem(pick))
             return Activate(s, pick, out var paid) ? new([pick], paid, Recheck: true) : safe;
         if (!Apply(r, s, pick, 0, out var hit, out bool appraisal)) return safe;

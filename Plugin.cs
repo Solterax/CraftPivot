@@ -21,6 +21,7 @@ public class Config : IPluginConfiguration
     public bool AutoRaphael;
     public bool NeverShowRaphaelResult;
     public bool PreferRaphael = true;
+    public bool ExperimentalExpertSearch;
     public int TimingMode;
     public int IntervalMs = 2500;
     public int Target = 100;
@@ -295,6 +296,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                         : null;
                     // Live action availability takes priority over an inferred inventory change.
                     var expertState = input.S with { Special = input.S.Special with { Observations = Math.Max(1, 3 - observationsUsed) } };
+                    int tuning = config.ExperimentalExpertSearch ? 0 : ExpertRisk.Classic;
                     var measure = measurement = new Measurement();
                     pending = Task.Run(() =>
                     {
@@ -305,7 +307,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                         if (result == null && expert)
                         {
                             measure.Stage = "Planning expert craft";
-                            result = Expert.PlanStep(input.R, expertState, required, odds, rerollOdds, tail, waits, token, resin, transitions, rerolls);
+                            result = Expert.PlanStep(input.R, expertState, required, odds, rerollOdds, tail, waits, token, resin, transitions, rerolls, tuning);
                         }
                         else if (result == null)
                         {

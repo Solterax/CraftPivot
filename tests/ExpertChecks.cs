@@ -109,6 +109,21 @@ static class ExpertChecks
         if (risk.Improve(hard, free, pass, transitions, transitions, 0, default) != pass)
             throw new Exception("Displaced a guaranteed free finish");
 
+        var classic = risk.Improve(hard, endgame, without, transitions, transitions, 0, default, ExpertRisk.Classic);
+        if (classic?.Moves[0] != QuickInnovation)
+            throw new Exception("Classic solver missed the boosted finish");
+        var half = ConditionBook.All.Select(_ => new double[ConditionBook.All.Length]).ToArray();
+        foreach (var row in half) { row[(int)Condition.Good] = .5; row[(int)Condition.Normal] = .5; }
+        var fish = endgame with { Condition = Condition.Normal, Inn = 1, GS = 1, Special = new(2, true, false, false, 2) };
+        var window = new ExpertClose(hard, 31500, transitions, half, default).Find(fish, 0);
+        if (window.Move != CarefulObservation || Math.Abs(window.Pass - .75) > 1e-8 ||
+            Math.Abs(window.Items - 1.5) > 1e-8)
+            throw new Exception("Incorrect probabilities for two independent Good rerolls");
+        var blocked = new ExpertClose(hard, 31500, transitions, half, default).Find(fish with { Special = default }, 0);
+        if (blocked.Pass != 0) throw new Exception("Exhausted stock gave free rerolls");
+        var goodFinish = new ExpertClose(hard, 31500, transitions, half, default).Find(fish with { Condition = Condition.Good }, 0);
+        if (goodFinish.Move != Blessing || goodFinish.Pass != 1 || goodFinish.Items != 0)
+            throw new Exception("Unnecessary reroll displaced a finishing Good");
         var steady = s with { Steady = 1, Cp = 0 };
         var duty = Solver.Replay(r, steady, [Hasty, Basic])!;
         if (Expert.Choose(r, steady, duty, 200, odds, odds) != duty)

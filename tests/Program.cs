@@ -2,9 +2,10 @@ using CraftPivot;
 using static CraftPivot.Move;
 using static CraftPivot.Condition;
 
+if (args is ["tune"]) { ExpertBenchmark.Tune(); return; }
 if (args is ["expert", var samples, var seed, var mode, var workers, var path])
 {
-    ExpertBenchmark.Run(int.Parse(samples), int.Parse(seed), mode is "new" or "specialist", int.Parse(workers), path, mode == "specialist");
+    ExpertBenchmark.Run(int.Parse(samples), int.Parse(seed), mode is "new" or "specialist" or "classic", int.Parse(workers), path, mode is "specialist" or "classic", mode == "classic");
     return;
 }
 if (args is ["reliable"]) { ReliableChecks.Cli(); return; }

@@ -262,6 +262,8 @@ public sealed partial class Plugin
         if (Button("Appearance")) OpenAppearance();
         bool edit = ImGui.Checkbox("Show in crafting logs and during synthesis", ref config.AutoShow);
         edit |= ImGui.Checkbox("Learn from observed conditions", ref config.Learn);
+        edit |= ImGui.Checkbox("Expanded expert search (experimental)", ref config.ExperimentalExpertSearch);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Compares five strategies on high-minimum expert crafts. Takes more time and may spend more delineations. Try Trial Synthesis first.");
         edit |= ImGui.Checkbox("Use Crafter's Delineations", ref config.Delineations);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("One per specialist action. Auto can spend up to five per craft.");
         if (config.Delineations) ImGui.TextColored(Colours[Tone.Streak], "Auto may spend up to 5 per craft.");
