@@ -16,6 +16,8 @@ namespace CraftPivot;
 public class Config : IPluginConfiguration
 {
     public int Version { get; set; } = 1;
+    public bool UseSupplies, AutoOnStart;
+    public uint Food, Medicine;
     public bool AutoRaphael;
     public int TimingMode;
     public int IntervalMs = 2500;
@@ -65,7 +67,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         book = new(config.History);
         savedTheme = new(config.ThemeColours);
         activity = new(pi.GetPluginConfigDirectory());
-        commands.AddHandler("/craftpivot", new CommandInfo((_, args) => { if (args.Trim().Equals("stop", StringComparison.OrdinalIgnoreCase)) auto.Stop(); else if (args.Trim().Equals("stats", StringComparison.OrdinalIgnoreCase)) OpenStats(); else if (args.Trim().Equals("perf", StringComparison.OrdinalIgnoreCase)) OpenStats(3); else if (args.Trim().Equals("raphael", StringComparison.OrdinalIgnoreCase)) OpenStats(4); else if (settings) settings = false; else Open(); }) { HelpMessage = "Settings and advice. Use /craftpivot stats for condition rates or /craftpivot stop to cancel Auto." });
+        commands.AddHandler("/craftpivot", new CommandInfo((_, args) => { if (args.Trim().Equals("stop", StringComparison.OrdinalIgnoreCase)) StopCrafting(); else if (args.Trim().Equals("stats", StringComparison.OrdinalIgnoreCase)) OpenStats(); else if (args.Trim().Equals("perf", StringComparison.OrdinalIgnoreCase)) OpenStats(3); else if (args.Trim().Equals("raphael", StringComparison.OrdinalIgnoreCase)) OpenStats(4); else if (settings) settings = false; else Open(); }) { HelpMessage = "Settings and advice. Use /craftpivot stats for condition rates or /craftpivot stop to cancel Auto." });
         pi.UiBuilder.OpenConfigUi += Open;
         pi.UiBuilder.OpenMainUi += Open;
         pi.UiBuilder.Draw += Draw;
@@ -164,6 +166,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         if (goal <= v[5].Int || v[7].Int <= 0)
         {
             FinishComparison(v[5].Int, v[9].Int);
+            ConfirmCraft(id, v[5].Int >= goal && v[9].Int >= requiredQuality);
             bool qualityApplies = recipe.CanHq || recipe.ItemResult.Value.AlwaysCollectable || recipe.Number == 0 || requiredQuality > 0;
             activity.Finish((int)id, v[5].Int >= goal && v[9].Int >= requiredQuality, v[9].Int, qualityApplies ? quality : 0);
             return null;
@@ -173,6 +176,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         var inv = InventoryManager.Instance();
         var r = Stats(recipe, table, level, job, ps, inv, (int)player.MaxCp, goal, target, durability);
         if (r.BaseP <= 0 || r.BaseQ <= 0) return null;
+        if (preparation != null && v[1].Type == FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.Bool && v[1].Byte == 1)
+            StopCrafting();
         var s = new State(step, v[5].Int, v[9].Int, v[7].Int, (int)player.CurrentCp, (Condition)v[12].Int);
         seconds = 0;
         foreach (var b in player.StatusList)
@@ -213,7 +218,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         long now = Environment.TickCount64;
         if (now >= nextRead)
         {
-            nextRead = now + (auto.Running ? 40 : 100);
+            nextRead = now + (auto.Running || preparation != null ? 40 : 100);
             try
             {
                 activity.Tick(now);
@@ -224,7 +229,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                 }
                 var current = Read();
                 PollGeneration();
-                AutoGenerate(now);
+                TickPreparation(now, current?.Item2);
+                if (preparation == null || preparation.Live) AutoGenerate(now);
                 if (current != snapshot)
                 {
                     if (pending is { IsCompletedSuccessfully: true, Result: { } old } && snapshot is { } prior)
@@ -273,6 +279,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
             {
                 mission = default;
                 Stop();
+                CancelPreparation("Craft data unavailable.");
                 auto.Stop("Auto stopped. Craft data unavailable.");
                 nextRead = now + 3000;
                 log.Error(e, "Reading synthesis");

@@ -1,0 +1,283 @@
+using Dalamud.Bindings.ImGui;
+using Dalamud.Game.ClientState.Conditions;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.UI;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using FFXIVClientStructs.FFXIV.Component.GUI;
+using Lumina.Excel.Sheets;
+
+namespace CraftPivot;
+
+public sealed unsafe partial class Plugin
+{
+    private Preparation? preparation;
+    private int craftCount = 1;
+
+    private void StopCrafting()
+    {
+        auto.Stop();
+        CancelPreparation();
+    }
+
+    private void ConfirmCraft(uint id, bool success)
+    {
+        if (preparation is not { Live: true } p) return;
+        auto.Stop();
+        if (p.Recipe.Id != id || !success)
+        {
+            CancelPreparation("Craft failed or changed. Batch stopped.");
+            return;
+        }
+        if (!p.Complete(Environment.TickCount64))
+        {
+            CancelPreparation($"Completed {p.Done} of {p.Total}.");
+        }
+    }
+    private string? prepError;
+    private uint prepRecipe;
+    private readonly Dictionary<uint, Supply?> supplies = new();
+    private readonly List<(Supply Item, int Count)> inBag = new();
+    private long refreshBag;
+
+    private Supply? LookupSupply(uint actionId)
+    {
+        if (actionId == 0) return null;
+        if (supplies.TryGetValue(actionId, out var cached)) return cached;
+        bool hq = actionId >= Supply.Hq;
+        if (actionId >= 2 * Supply.Hq || !data.GetExcelSheet<Item>().TryGetRow(actionId % Supply.Hq, out var item)
+            || item.ItemUICategory.RowId is not (44 or 46) || !item.ItemAction.IsValid || hq && !item.CanBeHq)
+            return supplies[actionId] = null;
+        var action = item.ItemAction.Value;
+        int status = action.Data[0];
+        if (status != (item.ItemUICategory.RowId == 46 ? 48 : 49)
+            || !data.GetExcelSheet<ItemFood>().TryGetRow(action.Data[1], out var effect)
+            || !effect.Params.Any(p => p.BaseParam.RowId is 11 or 70 or 71 ||
+                status == 49 && p.BaseParam.RowId is 68 or 69)) return supplies[actionId] = null;
+        return supplies[actionId] = new Supply(actionId, item.Name.ToString() + (hq ? " HQ" : " NQ"),
+            status, action.Data[1], action.DataHQ[1]);
+    }
+
+    private void ReadBag(long now)
+    {
+        if (now < refreshBag) return;
+        refreshBag = now + 1000;
+        inBag.Clear();
+        var inv = InventoryManager.Instance();
+        if (inv == null) return;
+        for (int i = 0; i < 4; i++)
+        {
+            var bag = inv->GetInventoryContainer((InventoryType)((int)InventoryType.Inventory1 + i));
+            if (bag == null || !bag->IsLoaded) continue;
+            for (int j = 0; j < bag->Size; j++)
+            {
+                var slot = bag->GetInventorySlot(j);
+                if (slot == null || slot->ItemId == 0 || slot->Quantity <= 0 || slot->IsSymbolic) continue;
+                uint id = slot->ItemId + ((slot->Flags & InventoryItem.ItemFlags.HighQuality) != 0 ? Supply.Hq : 0);
+                if (LookupSupply(id) is not { } item) continue;
+                int index = inBag.FindIndex(row => row.Item.ActionId == id);
+                if (index < 0) inBag.Add((item, slot->Quantity));
+                else inBag[index] = (item, inBag[index].Count + slot->Quantity);
+            }
+        }
+        inBag.Sort((a, b) => string.Compare(a.Item.Name, b.Item.Name, StringComparison.CurrentCulture));
+    }
+
+    private bool Active(Supply? supply)
+    {
+        if (supply == null) return true;
+        if (objects.LocalPlayer is not { } player) return false;
+        foreach (var b in player.StatusList)
+            if (supply.Value.Matches(b.StatusId, b.Param, b.RemainingTime)) return true;
+        return false;
+    }
+
+    private bool SupplyCombo(string label, int status, ref uint choice)
+    {
+        var selected = LookupSupply(choice);
+        string text = selected?.Name ?? "Select " + label.ToLowerInvariant();
+        ImGui.SetNextItemWidth(Unit * 19);
+        bool edit = false;
+        if (ImGui.BeginCombo(label, text))
+        {
+            bool any = false;
+            foreach (var (item, count) in inBag)
+            {
+                if (item.Status != status) continue;
+                any = true;
+                if (ImGui.Selectable($"{item.Name}   x{count}##{item.ActionId}", item.ActionId == choice))
+                { choice = item.ActionId; edit = true; }
+            }
+            if (!any) ImGui.TextDisabled("No crafting items in your bags.");
+            ImGui.EndCombo();
+        }
+        else if (ImGui.IsItemHovered()) ImGui.SetTooltip(text);
+        if (selected is { } s && !edit)
+        {
+            int count = inBag.FirstOrDefault(x => x.Item.ActionId == s.ActionId).Count;
+            if (Active(s)) ImGui.TextColored(Good, $"{label} active");
+            else if (count == 0) ImGui.TextColored(Bad, $"{label} out of stock");
+        }
+        return edit;
+    }
+
+    private void PreparationControls(long now)
+    {
+        ImGui.BeginDisabled(preparation != null);
+        ImGui.SetNextItemWidth(Unit * 10);
+        if (ImGui.InputInt("Craft X times", ref craftCount)) craftCount = Math.Clamp(craftCount, 1, 999);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Number of syntheses. Repeats only after a confirmed finish.");
+        bool edit = ImGui.Checkbox("Use food and medicine", ref config.UseSupplies);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Start Crafting uses missing buffs only. Different active buffs may be replaced.");
+        if (config.UseSupplies)
+        {
+            ReadBag(now);
+            edit |= SupplyCombo("Food", 48, ref config.Food);
+            edit |= SupplyCombo("Medicine", 49, ref config.Medicine);
+        }
+        edit |= ImGui.Checkbox("Start Auto with each craft", ref config.AutoOnStart);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Applies to Start Crafting only. Runs the selected number of crafts.");
+        ImGui.EndDisabled();
+        if (edit) { prepError = null; pi.SavePluginConfig(config); }
+        if (preparation is { } prep) ImGui.TextWrapped(prep.Message);
+        else if (prepError != null && prepRecipe == CurrentRecipe) ImGui.TextWrapped(prepError);
+    }
+
+    private void CancelPreparation(string? message = null)
+    {
+        if (preparation != null) craftCount = 1;
+        preparation = null;
+        prepError = message;
+    }
+
+    private void BeginPreparation(Preview recipe, long now)
+    {
+        prepRecipe = recipe.Id;
+        prepError = null;
+        if (objects.LocalPlayer is not { } player) return;
+        var food = config.UseSupplies ? LookupSupply(config.Food) : null;
+        var medicine = config.UseSupplies ? LookupSupply(config.Medicine) : null;
+        if (config.UseSupplies && (food?.Status != 48 || medicine?.Status != 49))
+        {
+            prepError = "Select both food and medicine first.";
+            return;
+        }
+        preparation = new(recipe, player.GameObjectId, food, medicine, config.AutoOnStart, now, craftCount);
+    }
+
+    private void TickPreparation(long now, State? liveState)
+    {
+        if (preparation is not { } p) return;
+        if (objects.LocalPlayer is not { } player || player.GameObjectId != p.Character || !p.Live && p.Expired(now))
+        { CancelPreparation("Start timed out or character changed. Check buffs and item cooldowns."); return; }
+        if (p.Live)
+        {
+            if (!context.Live || recipeId != p.Recipe.Id)
+                CancelPreparation("Finish not confirmed. Batch stopped.");
+            return;
+        }
+        if (p.Reopening)
+        {
+            if (context.Live) { CancelPreparation("Unexpected synthesis. Batch stopped."); return; }
+            if (now < p.ResumeAt || conditions[ConditionFlag.Crafting] || conditions[ConditionFlag.BetweenAreas]) return;
+            if (context.Selection == null)
+            {
+                var agent = AgentRecipeNote.Instance();
+                if (!p.OpenRequested && agent != null)
+                {
+                    p.OpenRequested = true;
+                    agent->OpenRecipeByRecipeId(p.Recipe.Id);
+                }
+                return;
+            }
+            p.Reopened();
+        }
+        if (p.Returning)
+        {
+            if (liveState != null || context.Selection is { } changedRecipe && changedRecipe.Id != p.Recipe.Id)
+            { CancelPreparation("Recipe or craft changed. Batch stopped."); return; }
+            if (now < p.ResumeAt || context.Live || context.Selection == null) return;
+            p.Ready();
+        }
+        if (p.Starting)
+        {
+            if (liveState is not { } s) return;
+            if (recipeId != p.Recipe.Id || s.Step != 1) { CancelPreparation("Unexpected synthesis. Batch stopped."); return; }
+            p.Enter();
+            if (p.UseAuto) auto.Start(1, now);
+            return;
+        }
+        if (context.Live || context.Selection is not { } selected || selected.Id != p.Recipe.Id || selected.Cosmic != p.Recipe.Cosmic)
+        { CancelPreparation("Recipe changed. Start cancelled."); return; }
+        if (!data.GetExcelSheet<Recipe>().TryGetRow(selected.Id, out var recipe) || recipe.CraftType.RowId + 8 != player.ClassJob.RowId)
+        { CancelPreparation("Equip the crafting job for this recipe."); return; }
+        var addon = (AtkUnitBase*)gui.GetAddonByName(selected.Cosmic ? "WKSRecipeNotebook" : "RecipeNote").Address;
+        if (addon == null || !addon->IsVisible || !addon->IsReady || addon->NumBlockingAddons > 0) return;
+        var button = selected.Cosmic ? addon->GetComponentButtonById(50) : ((AddonRecipeNote*)addon)->SynthesizeButton;
+        if (button == null) { CancelPreparation("Synthesize button unavailable."); return; }
+        var note = RecipeNote.Instance();
+        var list = note == null ? null : note->RecipeList;
+        if (list == null || list->Recipes == null || list->SelectedIndex >= list->RecipeCount) return;
+        var entry = list->SelectedRecipe;
+        if (entry == null || entry->RecipeId != selected.Id) return;
+        Span<byte> hq = stackalloc byte[entry->Ingredients.Length];
+        int index = 0;
+        foreach (var ingredient in entry->Ingredients)
+        {
+            if (ingredient.Amount > 0 && ingredient.NQCount + ingredient.HQCount != ingredient.Amount)
+            { CancelPreparation("Assign all recipe ingredients before starting."); return; }
+            hq[index++] = ingredient.HQCount;
+        }
+        if (!p.SameMix(hq)) { CancelPreparation("HQ materials changed. Check the recipe before restarting."); return; }
+        var inv = InventoryManager.Instance();
+        var am = ActionManager.Instance();
+        if (inv == null || am == null || am->AnimationLock > 0 || am->ActionQueued || am->CastActionId != 0
+            || conditions[ConditionFlag.ExecutingCraftingAction] || conditions[ConditionFlag.BetweenAreas]) return;
+        bool Stock(Supply? item) => item is not { } i || inv->GetInventoryItemCount(i.Id, i.HighQuality) > 0;
+        bool fed = Active(p.Food), medicated = Active(p.Medicine);
+        var consumed = p.ConfirmItem(fed, medicated);
+        if (consumed is PrepAction.Food or PrepAction.Medicine)
+        {
+            activity.Consumed((int)selected.Id, consumed == PrepAction.Food);
+            refreshBag = 0;
+        }
+        var next = p.Next(now, fed, medicated, Stock(p.Food), Stock(p.Medicine));
+        if (next == PrepAction.Stop) { CancelPreparation(p.Message); return; }
+        if (next == PrepAction.Wait) return;
+        if (!button->IsEnabled)
+        {
+            if (next == PrepAction.Start)
+            { CancelPreparation("Check ingredients and recipe requirements. Synthesize must be available."); return; }
+            var ps = PlayerState.Instance();
+            if (ps == null || (ps->Attributes[70] >= entry->RequiredCraftsmanship && ps->Attributes[71] >= entry->RequiredControl))
+            { CancelPreparation("Synthesize is unavailable. Check your materials."); return; }
+        }
+        if (next == PrepAction.Start)
+        {
+            p.Sent(next, now);
+            AtkValue callback = new() { Type = AtkValueType.Int, Int = selected.Cosmic ? 6 : 8 };
+            addon->FireCallback(1, &callback, true);
+            return;
+        }
+        var supply = (next == PrepAction.Food ? p.Food : p.Medicine)!.Value;
+        if (am->GetActionStatus(ActionType.Item, supply.ActionId) != 0)
+        {
+            if (conditions[ConditionFlag.Crafting])
+            {
+                p.LeaveStance(now);
+                AtkValue close = new() { Type = AtkValueType.Int, Int = -1 };
+                addon->FireCallback(1, &close, true);
+            }
+            return;
+        }
+        if (config.AutoRaphael && requested == selected.Id)
+        {
+            generationCancel?.Cancel();
+            macro = null;
+            requested = 0;
+        }
+        p.Sent(next, now);
+        if (!am->UseAction(ActionType.Item, supply.ActionId, extraParam: 65535))
+            CancelPreparation("Item use was rejected. Check your buffs before trying again.");
+    }
+}

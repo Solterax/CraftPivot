@@ -128,7 +128,7 @@ public sealed partial class Plugin
         {
             Statistics();
             ResultWindow();
-            if (auto.Running || settings || config.AutoShow && context.Show(now)) DrawOverlay(now);
+            if (auto.Running || preparation != null || settings || config.AutoShow && context.Show(now)) DrawOverlay(now);
             if (draft != null) DrawAppearance(draft);
         }
         finally
@@ -156,7 +156,7 @@ public sealed partial class Plugin
             var offset = ImGui.GetMousePos() - ImGui.GetWindowPos();
             if (ImGui.IsWindowHovered() && ImGui.IsMouseClicked(ImGuiMouseButton.Right) && offset.Y >= 0 && offset.Y < ImGui.GetFrameHeight())
                 nextCollapsed = !ImGui.IsWindowCollapsed();
-            if (!visible) { auto.Stop(); context.Dismissed = true; settings = false; return; }
+            if (!visible) { StopCrafting(); context.Dismissed = true; settings = false; return; }
             if (!show) return;
             // The action row stays anchored even when the solver has no result yet.
             if (ImGui.BeginChild("##header", new Vector2(0, 7 * ImGui.GetTextLineHeightWithSpacing()), false))
@@ -174,9 +174,17 @@ public sealed partial class Plugin
             }
             ImGui.EndChild();
             Divider();
-            if (auto.Continuous)
+            if (preparation is { Live: false })
             {
-                if (Button("Stop Auto")) auto.Stop();
+                if (Button(preparation.Starting ? "Stop after start" : "Cancel start")) StopCrafting();
+            }
+            else if (context.Selection is { } recipe)
+            {
+                if (Button("Start Crafting")) BeginPreparation(recipe, now);
+            }
+            else if (auto.Continuous)
+            {
+                if (Button("Stop Auto")) StopCrafting();
             }
             else
             {
@@ -204,11 +212,18 @@ public sealed partial class Plugin
             }
             if (ImGui.BeginChild("##details", Vector2.Zero, false))
             {
+                if (!context.Live && (context.Selection != null || preparation != null)) PreparationControls(now);
                 if (settings) DrawSettings();
                 if (context.Live)
                 {
                     if (ImGui.BeginChild("##forecast", new Vector2(0, 5 * ImGui.GetTextLineHeightWithSpacing()), false))
                     {
+                        if (preparation is { Live: true } batch && batch.Total > 1)
+                        {
+                            ImGui.TextColored(Gold, $"Craft {batch.Done + 1} of {batch.Total}");
+                            ImGui.SameLine();
+                            if (Button("Stop batch", true)) StopCrafting();
+                        }
                         if (auto.Message.Length > 0) ImGui.TextWrapped(auto.Message);
                         if (snapshot is { } craft) Forecast(craft.R, craft.S);
                     }

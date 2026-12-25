@@ -47,6 +47,7 @@ public sealed partial class Plugin
         Row("Average quality", a.Rated > 0 ? $"{a.QualityPoints / 100d / a.Rated:F2}%" : "-");
         Row("Observed steps", $"{a.Steps:N0}");
         Row("Material Miracle / Stellar Steady Hand", $"{a.Miracles:N0}   /   {a.Steady:N0}");
+        Row("Food / medicine used", $"{a.Meals:N0} / {a.Medicines:N0}");
         Row("Delineations used", $"{a.Items:N0}");
         Divider();
         Row("Solver runs", $"{a.Plans:N0}");

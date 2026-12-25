@@ -110,5 +110,6 @@ Check(Solver.PreserveStacks(recipe, stacks, low) == low, "use Blessing when it c
 ConditionChecks.Run(Check);
 ActivityChecks.Run(Check);
 ContextChecks.Run(Check);
+PreparationChecks.Run(Check);
 CompletionChecks.Run(Check);
 Console.WriteLine($"{count} checks passed.");

@@ -1,6 +1,13 @@
 # Craft Pivot
 
-A live crafting advisor for Dalamud API 15. Install Craft Pivot from [Solterax's repository](https://raw.githubusercontent.com/Solterax/DalamudPlugins/main/pluginmaster.json). Type `/craftpivot` to open settings. The panel opens when you select a recipe in the standard or Cosmic crafting log. It shows recipe details before synthesis and stays open for live advice during the craft. The gear lets you turn automatic display off. Try Trial Synthesis first. Use manual advice or click **Start Auto**. Auto defaults to off and ends with the synthesis. Use **Stop Auto** or `/craftpivot stop` to cancel. Auto waits for action availability, animation locks and a fresh snapshot. It stops on rejection or unconfirmed actions. It never starts another craft or consumes food or medicine.
+A live crafting advisor for Dalamud API 15. Install Craft Pivot from [Solterax's repository](https://raw.githubusercontent.com/Solterax/DalamudPlugins/main/pluginmaster.json). Type `/craftpivot` to open settings. The panel opens when you select a recipe in the standard or Cosmic crafting log. It shows recipe details before synthesis and stays open for live advice during the craft. The gear lets you turn automatic display off. Try Trial Synthesis first. Use manual advice or click **Start Auto**. Auto defaults to off and ends with the synthesis. Use **Stop Auto** or `/craftpivot stop` to cancel. Auto waits for action availability, animation locks and a fresh snapshot. It stops on rejection or unconfirmed actions. Only **Start Crafting** can begin a batch or use your selected consumables.
+
+## Starting a craft or batch
+
+1. Select the recipe and assign the materials in the normal or Cosmic crafting log. Set **Craft X times** to the number of syntheses, from 1 to 999. The count resets to one when the batch ends.
+2. Optionally enable **Use food and medicine** and choose both from the crafting consumables in your bags. Selections and item quality persist across crafts and restarts. A matching active HQ effect also satisfies an NQ selection. Other buffs may be replaced. The plugin checks stock before using either item, waits for both matching effects and checks them again before each repeat. It may close and reopen the log to leave crafting stance.
+3. Click **Start Crafting**. Live solving begins on step one. Enable **Start Auto with each craft** to have Craft Pivot execute suggestions in this and subsequent batches. Leave it off to use actions yourself. Raphael runs independently.
+4. Only a confirmed successful synthesis advances the batch. A changed recipe or HQ material mix, missing items, failed or unconfirmed synthesis, or timeout stops the sequence. Use **Stop batch**, **Stop Auto**, close the overlay or type /craftpivot stop to cancel future actions. This cannot undo an item or synthesis already sent to the game.
 
 ## How to use it
 
@@ -33,7 +40,7 @@ In **Appearance**, choose Dalamud blue, Iris, Ember or Sea glass. Preview your c
 
 ## Activity and performance
 
-Open **Stats** or `/craftpivot perf`. Session and All time show active manual and Auto duration, confirmed outcomes, maximum and average quality, steps, Stellar actions, delineations and solver cost. Select one recipe or all recipes. Performance compares up to the latest ten full successful crafts with the previous ten in a rolling 20-craft session sample. Use **Copy report** to copy the selected view. Ctrl+click **Reset session** clears the current session and trends for all recipes. Lifetime totals and condition learning are retained.
+Open **Stats** or `/craftpivot perf`. Session and All time show active manual and Auto duration, confirmed outcomes, maximum and average quality, steps, confirmed food and medicine use, Stellar actions, delineations and solver cost. Select one recipe or all recipes. Performance compares up to the latest ten full successful crafts with the previous ten in a rolling 20-craft session sample. Use **Copy report** to copy the selected view. Ctrl+click **Reset session** clears the current session and trends for all recipes. Lifetime totals and condition learning are retained.
 
 Counts start with v0.4.0. Craft Pivot tracks standard synthesis windows that it can read. A closed window without a visible terminal state counts as unconfirmed. Trial results are separate. Active time includes observed trial time, ignores gaps over two seconds between samples and stops counting after 30 seconds without an action or resource change. Solver costs cover completed planning jobs observed before the next snapshot. Results are local to the installation and include all characters. Background checkpoints merge new activity into `activity-totals.json` approximately every 30 seconds and flush on unload.
 
