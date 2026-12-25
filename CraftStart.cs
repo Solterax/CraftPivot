@@ -207,13 +207,24 @@ public sealed unsafe partial class Plugin
             if (p.UseAuto) auto.Start(1, now);
             return;
         }
-        if (context.Live || context.Selection is not { } selected || selected.Id != p.Recipe.Id || selected.Cosmic != p.Recipe.Cosmic)
+        if (context.Live || context.Selection is { } current && (current.Id != p.Recipe.Id || current.Cosmic != p.Recipe.Cosmic))
+        { CancelPreparation("Recipe changed. Start cancelled."); return; }
+        bool fed = Active(p.Food), medicated = Active(p.Medicine);
+        var consumed = p.ConfirmItem(fed, medicated, now);
+        if (consumed is PrepAction.Food or PrepAction.Medicine)
+        {
+            activity.Consumed((int)p.Recipe.Id, consumed == PrepAction.Food);
+            refreshBag = 0;
+        }
+        if (p.WaitForItem(now) || context.Selection == null && p.Refreshing(now)) return;
+        if (context.Selection is not { } selected)
         { CancelPreparation("Recipe changed. Start cancelled."); return; }
         if (!data.GetExcelSheet<Recipe>().TryGetRow(selected.Id, out var recipe) || recipe.CraftType.RowId + 8 != player.ClassJob.RowId)
         { CancelPreparation("Equip the crafting job for this recipe."); return; }
         var addon = (AtkUnitBase*)gui.GetAddonByName(selected.Cosmic ? "WKSRecipeNotebook" : "RecipeNote").Address;
         if (addon == null || !addon->IsVisible || !addon->IsReady || addon->NumBlockingAddons > 0) return;
         var button = selected.Cosmic ? addon->GetComponentButtonById(50) : ((AddonRecipeNote*)addon)->SynthesizeButton;
+        if (p.Refreshing(now) && (button == null || !button->IsEnabled)) return;
         if (button == null) { CancelPreparation("Synthesize button unavailable."); return; }
         var note = RecipeNote.Instance();
         var list = note == null ? null : note->RecipeList;
@@ -225,22 +236,22 @@ public sealed unsafe partial class Plugin
         foreach (var ingredient in entry->Ingredients)
         {
             if (ingredient.Amount > 0 && ingredient.NQCount + ingredient.HQCount != ingredient.Amount)
-            { CancelPreparation("Assign all recipe ingredients before starting."); return; }
+            {
+                if (!p.Refreshing(now)) CancelPreparation("Assign all recipe ingredients before starting.");
+                return;
+            }
             hq[index++] = ingredient.HQCount;
         }
-        if (!p.SameMix(hq)) { CancelPreparation("HQ materials changed. Check the recipe before restarting."); return; }
+        if (!p.SameMix(hq))
+        {
+            if (!p.Refreshing(now)) CancelPreparation("HQ materials changed. Check the recipe before restarting.");
+            return;
+        }
         var inv = InventoryManager.Instance();
         var am = ActionManager.Instance();
         if (inv == null || am == null || am->AnimationLock > 0 || am->ActionQueued || am->CastActionId != 0
             || conditions[ConditionFlag.ExecutingCraftingAction] || conditions[ConditionFlag.BetweenAreas]) return;
         bool Stock(Supply? item) => item is not { } i || inv->GetInventoryItemCount(i.Id, i.HighQuality) > 0;
-        bool fed = Active(p.Food), medicated = Active(p.Medicine);
-        var consumed = p.ConfirmItem(fed, medicated);
-        if (consumed is PrepAction.Food or PrepAction.Medicine)
-        {
-            activity.Consumed((int)selected.Id, consumed == PrepAction.Food);
-            refreshBag = 0;
-        }
         var next = p.Next(now, fed, medicated, Stock(p.Food), Stock(p.Medicine));
         if (next == PrepAction.Stop) { CancelPreparation(p.Message); return; }
         if (next == PrepAction.Wait) return;
@@ -277,7 +288,9 @@ public sealed unsafe partial class Plugin
             requested = 0;
         }
         p.Sent(next, now);
+        // Use the observed status as confirmation even if the client queued the request.
+        // Never resend an unconfirmed consumable.
         if (!am->UseAction(ActionType.Item, supply.ActionId, extraParam: 65535))
-            CancelPreparation("Item use was rejected. Check your buffs before trying again.");
+            log.Debug("Item request returned false. Waiting for the buff before starting synthesis.");
     }
 }

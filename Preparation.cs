@@ -61,6 +61,7 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
         deadline = time + 30000;
         Message = $"Completed {Done} of {Total}. Waiting for the recipe...";
         foodSent = medicineSent = false;
+        settleUntil = refreshUntil = 0;
         return true;
     }
 
@@ -73,7 +74,7 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
     internal PrepAction Next(long time, bool fed, bool medicated, bool haveFood, bool haveMedicine)
     {
         if (Expired(time)) return Fail("Timed out. Check buffs and item cooldowns.");
-        if (Starting || Live || Returning || Reopening || Done >= Total) return PrepAction.Wait;
+        if (Starting || Live || Returning || Reopening || Done >= Total || WaitForItem(time)) return PrepAction.Wait;
         if (Food != null && !fed && !foodSent && !haveFood) return Fail("Selected food is out of stock.");
         if (Medicine != null && !medicated && !medicineSent && !haveMedicine) return Fail("Selected medicine is out of stock.");
         if (Food != null && !fed)
@@ -97,18 +98,32 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
     }
 
     private PrepAction pendingItem;
-    internal PrepAction ConfirmItem(bool fed, bool medicated)
+    private long settleUntil, refreshUntil;
+    internal bool PendingItem => pendingItem is PrepAction.Food or PrepAction.Medicine;
+    internal bool Refreshing(long time) => PendingItem || time < refreshUntil;
+    internal bool WaitForItem(long time) => PendingItem || time < settleUntil;
+
+    internal PrepAction ConfirmItem(bool fed, bool medicated, long time)
     {
         if (pendingItem == PrepAction.Food && !fed || pendingItem == PrepAction.Medicine && !medicated)
             return PrepAction.Wait;
+        if (!PendingItem) return PrepAction.Wait;
         var item = pendingItem;
         pendingItem = PrepAction.Wait;
+        // Statuses may update before the crafting log refreshes its button and ingredient rows.
+        settleUntil = time + 900;
+        refreshUntil = time + 6000;
+        Message = "Buff active. Waiting for the crafting log...";
         return item;
     }
 
     internal void Sent(PrepAction action, long time)
     {
-        if (action is PrepAction.Food or PrepAction.Medicine) pendingItem = action;
+        if (action is PrepAction.Food or PrepAction.Medicine)
+        {
+            pendingItem = action;
+            Message = action == PrepAction.Food ? "Waiting for Well Fed..." : "Waiting for Medicated...";
+        }
         if (action == PrepAction.Food) foodSent = true;
         if (action == PrepAction.Medicine) medicineSent = true;
         if (action == PrepAction.Start) { Starting = true; Message = "Starting synthesis..."; }
