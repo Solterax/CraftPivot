@@ -19,6 +19,7 @@ public class Config : IPluginConfiguration
     public bool UseSupplies, AutoOnStart;
     public uint Food, Medicine;
     public bool AutoRaphael;
+    public bool PreferRaphael = true;
     public int TimingMode;
     public int IntervalMs = 2500;
     public int Target = 100;
@@ -258,16 +259,24 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                     var rerollOdds = input.S.Special.Can(Move.CarefulObservation)
                         ? book.Read(live!, input.S.MiracleActive ? 4 : 3, (int)input.S.Condition, false, config.Learn).Used : odds;
                     int required = requiredQuality;
+                    var rotation = config.PreferRaphael ? macro : null;
+                    uint activeRecipe = (uint)recipeId;
+                    int flags = live!.Flags;
+                    bool expert = live.Expert;
                     var measure = measurement = new Measurement();
                     pending = Task.Run(() =>
                     {
                         long start = System.Diagnostics.Stopwatch.GetTimestamp();
                         long before = GC.GetAllocatedBytesForCurrentThread();
-                        var plan = (resin ? Resin.Project(input.R, input.S, token, odds) : null) ?? Solver.Solve(input.R, input.S, token, tail);
-                        plan = Lookahead.Choose(input.R, input.S, plan, odds, required);
-                        plan = Solver.PreserveStacks(input.R, input.S, plan, token);
-                        var result = Specialist.Improve(input.R, input.S, plan, rerollOdds, required);
-                        result = Completion.Ensure(input.R, input.S, result, required, token);
+                        var result = ReliableRotation.Check(rotation, activeRecipe, input.R, input.S, flags, expert, token);
+                        if (result == null)
+                        {
+                            var plan = (resin ? Resin.Project(input.R, input.S, token, odds) : null) ?? Solver.Solve(input.R, input.S, token, tail);
+                            plan = Lookahead.Choose(input.R, input.S, plan, odds, required);
+                            plan = Solver.PreserveStacks(input.R, input.S, plan, token);
+                            result = Specialist.Improve(input.R, input.S, plan, rerollOdds, required);
+                            result = Completion.Ensure(input.R, input.S, result, required, token);
+                        }
                         measure.Us = (long)System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMicroseconds;
                         measure.Bytes = GC.GetAllocatedBytesForCurrentThread() - before;
                         return result;

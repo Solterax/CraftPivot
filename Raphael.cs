@@ -79,7 +79,29 @@ record Raphael(MacroInput Input, Move[] Moves)
         throw new FileNotFoundException("Place raphael-cli.exe next to CraftPivot.dll to generate rotations.");
     }
 
-    internal static async Task<Raphael> Generate(string exe, MacroInput input, CancellationToken token)
+    internal static async Task<Raphael> Generate(string exe, MacroInput input, CancellationToken token, bool preferReliable = false)
+    {
+        var standard = await Solve(exe, input, false, token).ConfigureAwait(false);
+        if (!preferReliable || input.Expert) return standard;
+        var r = input.Stats;
+        State first = new(1, 0, input.Initial, r.Durability, r.MaxCp, CanFree: r.Level >= 100);
+        if (standard.Replay(r, first).End.Q < r.Target ||
+            ReliableRotation.Check(standard, input.Id, r, first, 15, false, token) != null) return standard;
+        // A Normal-only cap can fail on Poor. Ask the CLI for an alternative,
+        // then independently verify it before replacing the comparison macro.
+        try
+        {
+            var robust = await Solve(exe, input, true, token).ConfigureAwait(false);
+            if (ReliableRotation.Check(robust, input.Id, r, first, 15, false, token) != null) return robust;
+        }
+        catch (Exception e) when (!token.IsCancellationRequested &&
+            e is InvalidOperationException or InvalidDataException or OperationCanceledException)
+        { }
+        token.ThrowIfCancellationRequested();
+        return standard;
+    }
+
+    private static async Task<Raphael> Solve(string exe, MacroInput input, bool adversarial, CancellationToken token)
     {
         var r = input.Stats;
         var info = new ProcessStartInfo(exe)
@@ -98,6 +120,7 @@ record Raphael(MacroInput Input, Move[] Moves)
             "--stats", input.Craftsmanship, input.Control, r.MaxCp, "--initial-quality", input.Initial,
             "--threads", Math.Clamp(Environment.ProcessorCount / 2, 1, 4), "--output-variables", "actions");
         if (r.Manip) Add("--manipulation");
+        if (adversarial) Add("--adversarial");
         token.ThrowIfCancellationRequested();
         using var process = Process.Start(info) ?? throw new InvalidOperationException("Raphael failed to start.");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);

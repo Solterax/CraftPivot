@@ -8,7 +8,7 @@ record struct State(int Step, int P, int Q, int D, int Cp, Condition Condition =
     int IQ = 0, Move Combo = Move.None, int Inn = 0, int GS = 0, int Ven = 0, int MM = 0,
     int Waste = 0, int Manip = 0, int Appraisal = 0, bool Free = false, bool CanFree = false,
     int Steady = 0, int Charges = 0, bool Expedience = false, bool Heart = false, int Miracles = 0, bool MiracleActive = false, Specialist Special = default);
-record Plan(Move[] Moves, State End, string? Alternative = null);
+record Plan(Move[] Moves, State End, string? Alternative = null, bool FromRaphael = false);
 
 static class Solver
 {

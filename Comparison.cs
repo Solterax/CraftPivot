@@ -123,7 +123,8 @@ public sealed unsafe partial class Plugin
             generatingName = name;
             lastTrace = null;
             macro = null;
-            generation = Task.Run(() => Raphael.Generate(Raphael.Locate(directory), input, token), token);
+            bool preferReliable = config.PreferRaphael;
+            generation = Task.Run(() => Raphael.Generate(Raphael.Locate(directory), input, token, preferReliable), token);
         }
         catch (Exception e) { generationError = e.Message; }
     }
@@ -137,6 +138,14 @@ public sealed unsafe partial class Plugin
         if (done.IsCanceled) { generationError = "Generation cancelled or timed out."; return; }
         if (done.Exception is { } error) { generationError = error.GetBaseException().Message; return; }
         macro = done.Result;
+        // A new macro can supersede an in-flight live search, but never a sent action.
+        if (config.PreferRaphael && recipeId == macro.Input.Id && snapshot != null && !auto.Waiting)
+        {
+            cancel?.Cancel();
+            cancel?.Dispose();
+            cancel = null;
+            pending = null;
+        }
         var r = macro.Input.Stats;
         baseline = macro.Replay(r, new(1, 0, macro.Input.Initial, r.Durability, r.MaxCp, CanFree: r.Level >= 100));
         expandRotation = true;
@@ -161,7 +170,7 @@ public sealed unsafe partial class Plugin
                 ImGui.SliderInt("Starting quality", ref startingQuality, 0, Math.Max(0, preview.Quality), "%d", ImGuiSliderFlags.AlwaysClamp);
             }
             if (Button(CurrentRecipe == macro?.Input.Id ? "Regenerate macro" : "Generate Raphael macro", true)) BeginGeneration();
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Uses local raphael-cli.exe and current stats. The macro is for comparison only.");
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Uses local raphael-cli.exe and current stats. Guaranteed steps can be used when Prefer Raphael is enabled.");
         }
         if (generationError != null) ImGui.TextWrapped(generationError);
     }
@@ -255,7 +264,7 @@ public sealed unsafe partial class Plugin
         ImGui.TextWrapped("Fixed rotation using equipped stats, without duty or specialist actions.");
         if (macro is not { } m || baseline == null)
         {
-            ImGui.TextWrapped("Generate before or during synthesis. Craft Pivot keeps solving independently.");
+            ImGui.TextWrapped("Generate before or during synthesis. Craft Pivot checks the rotation against live conditions.");
             return;
         }
         Divider();

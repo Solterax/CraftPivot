@@ -108,7 +108,7 @@ public sealed unsafe partial class Plugin
         {
             if (x.S.Miracles < 1 || x.S.MiracleActive) return;
         }
-        else if (!Solver.Advance(x.R, x.S, Solver.Skills[(int)move - 1], out var n) ||
+        else if (!Solver.Advance(x.R, x.S, Solver.Skills[(int)move - 1], out var n, replay: plan.FromRaphael) ||
                 !Completion.Allowed(x.R, n, requiredQuality))
         {
             auto.Stop("Auto stopped. Invalid move or insufficient required quality.");

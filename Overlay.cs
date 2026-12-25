@@ -268,7 +268,9 @@ public sealed partial class Plugin
             requested = 0;
             edit = true;
         }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Runs the local raphael-cli.exe for each selected recipe. Never executes its actions.");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Runs the local raphael-cli.exe in the background.");
+        edit |= ImGui.Checkbox("Prefer guaranteed Raphael rotations", ref config.PreferRaphael);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Uses a generated rotation only when all modeled conditions reach the quality target and finish. Otherwise solves live.");
         config.TimingMode = Math.Clamp(config.TimingMode, 0, Timing.Modes.Length - 1);
         ImGui.SetNextItemWidth(Unit * 11);
         if (ImGui.BeginCombo("Auto timing", Timing.Modes[config.TimingMode]))
@@ -317,6 +319,7 @@ public sealed partial class Plugin
         var plan = pending is { IsCompletedSuccessfully: true } ? pending.Result : null;
         if (plan != null)
         {
+            if (plan.FromRaphael) ImGui.TextColored(Good, "Raphael   ·   Target guaranteed in simulation");
             var next = plan.Moves[0];
             if (Specialist.CostsItem(next)) ImGui.TextColored(Colours[Tone.Streak], "Consumes 1 Crafter's Delineation");
             if (next is Move.Miracle or Move.CarefulObservation) ImGui.TextDisabled("Recheck after the condition changes.");

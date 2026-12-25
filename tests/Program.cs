@@ -2,6 +2,7 @@ using CraftPivot;
 using static CraftPivot.Move;
 using static CraftPivot.Condition;
 
+if (args is ["reliable"]) { ReliableChecks.Cli(); return; }
 if (args.Length == 2 && args[0] == "codex") { Codex.Run(int.Parse(args[1])); return; }
 if (args.Length == 3) { ResinSimulation.Run(args); return; }
 var r = new RecipeStats(100, 100, 100, 120, 5000, 70, 710, false, true);
@@ -111,5 +112,6 @@ ConditionChecks.Run(Check);
 ActivityChecks.Run(Check);
 ContextChecks.Run(Check);
 PreparationChecks.Run(Check);
+ReliableChecks.Run(Check);
 CompletionChecks.Run(Check);
 Console.WriteLine($"{count} checks passed.");
