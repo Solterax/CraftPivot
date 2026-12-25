@@ -216,7 +216,6 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
             nextRead = now + (auto.Running ? 40 : 100);
             try
             {
-                PollGeneration();
                 activity.Tick(now);
                 if (pending is { IsCompletedSuccessfully: true } && measurement is { } done)
                 {
@@ -224,6 +223,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                     measurement = null;
                 }
                 var current = Read();
+                PollGeneration();
                 AutoGenerate(now);
                 if (current != snapshot)
                 {

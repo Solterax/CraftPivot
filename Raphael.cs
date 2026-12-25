@@ -26,6 +26,9 @@ record MacroResult(State End, int Observed, int Missing, string? Error)
 
 record Raphael(MacroInput Input, Move[] Moves)
 {
+    internal static bool DeferGeneration(uint recipe, uint requested, uint? ready, uint? live, bool browsingDelay) =>
+        recipe == requested || ready == recipe || (browsingDelay && live != recipe);
+
     internal string[] Parts => Moves.Chunk(15).Select(chunk => string.Join("\n",
         chunk.Select(m => $"/ac \"{Solver.Name(m)}\" <wait.{Timing.Seconds(m)}>"))).ToArray();
 

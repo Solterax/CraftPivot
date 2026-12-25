@@ -61,7 +61,7 @@ public sealed unsafe partial class Plugin
     {
         if (tracking is not { } t) return;
         tracking = null;
-        if (t.Id != macro?.Input.Id && generation == null) return;
+        if (t.Id != macro?.Input.Id && (generation == null || requested != t.Id)) return;
         t.Progress = progress;
         t.Quality = quality;
         lastTrace = t;
@@ -81,8 +81,13 @@ public sealed unsafe partial class Plugin
             candidate = id;
             generateAfter = now + 800;
         }
-        if (now < generateAfter || requested == id || macro?.Input.Id == id) return;
-        if (generation != null) { generationCancel?.Cancel(); return; }
+        if (Raphael.DeferGeneration(id, requested, macro?.Input.Id, tracking?.Id, now < generateAfter)) return;
+        if (generation != null)
+        {
+            // Keep the previous solve alive if a completed craft still needs its comparison.
+            if (lastTrace?.Id != requested) generationCancel?.Cancel();
+            return;
+        }
         BeginGeneration();
     }
 
@@ -136,15 +141,15 @@ public sealed unsafe partial class Plugin
         baseline = macro.Replay(r, new(1, 0, macro.Input.Initial, r.Durability, r.MaxCp, CanFree: r.Level >= 100));
         expandRotation = true;
         scrollStep = 0;
-        if (lastTrace != null && tracking == null) ShowResult(lastTrace);
+        if (lastTrace != null) ShowResult(lastTrace);
     }
 
     private void GenerateControls(bool detailed)
     {
         if (generation != null)
         {
-            ImGui.TextWrapped($"Solving {generatingName}...");
-            if (Button("Cancel solve", true)) generationCancel?.Cancel();
+            ImGui.TextWrapped($"Raphael is solving {generatingName} in the background. You can craft now.");
+            if (Button("Cancel Raphael", true)) generationCancel?.Cancel();
             return;
         }
         if (CurrentRecipe != 0)
@@ -250,7 +255,7 @@ public sealed unsafe partial class Plugin
         ImGui.TextWrapped("Fixed rotation using equipped stats, without duty or specialist actions.");
         if (macro is not { } m || baseline == null)
         {
-            ImGui.TextWrapped("Select a recipe and generate before synthesis. Craft Pivot still chooses your live actions.");
+            ImGui.TextWrapped("Generate before or during synthesis. Craft Pivot keeps solving independently.");
             return;
         }
         Divider();

@@ -100,6 +100,9 @@ Check(macro.Replay(recipe, new(1, 0, 0, 70, 0)).Error != null, "illegal replay")
 Check(result.Steps == 4, "include finishing step and estimated conditions");
 Check((macro with { Moves = [Basic, Basic] }).Replay(recipe, new(1, 0, 0, 70, 710)).Steps == 1, "stop counting at early finish");
 Check(macro.Replay(recipe, new(1, 0, 0, 70, 0)).Steps == null, "no completed count for failed replay");
+Check(Raphael.DeferGeneration(3, 0, null, null, true), "debounce recipe browsing");
+Check(!Raphael.DeferGeneration(3, 0, null, 3, true), "start Raphael immediately on synthesis");
+Check(Raphael.DeferGeneration(3, 3, null, 3, false), "keep in-flight solve when synthesis starts");
 var stacks = new State(12, 0, 0, 40, 120, Normal, 10, Inn: 4);
 var low = Solver.Replay(recipe with { Target = 5000 }, stacks, [Blessing, Touch, Basic])!;
 Check(Solver.PreserveStacks(recipe with { Target = 5000 }, stacks, low)!.End.Q > low.End.Q, "hold for stronger finish");

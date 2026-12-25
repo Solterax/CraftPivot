@@ -3,7 +3,7 @@
     "Author": "Solterax",
     "Name": "Craft Pivot",
     "InternalName": "CraftPivot",
-    "AssemblyVersion": "0.6.2.0",
+    "AssemblyVersion": "0.6.3.0",
     "Description": "Compare a local Raphael CLI macro in /craftpivot raphael and choose fastest, custom or macro timing. Open a normal or Cosmic recipe to preview it. Use next step executes one suggestion during synthesis. Compares touch combos with condition opportunities and lets you cap each Stellar action per craft. Use /craftpivot for settings and Appearance, /craftpivot stats for conditions and activity, or /craftpivot perf for performance. Specialist delineation spending is opt-in. Experimental estimates. Start Auto for one craft or follow suggestions manually. Use /craftpivot stop to stop.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/Solterax/CraftPivot",
@@ -19,9 +19,9 @@
     "LoadPriority": 0,
     "Punchline": "Recalculate crafting rotations after every step, including Cosmic Exploration.",
     "AcceptsFeedback": true,
-    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.6.2/CraftPivot-plugin.zip",
-    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.6.2/CraftPivot-plugin.zip",
-    "Changelog": "Show step counts beside the actual and Raphael quality scores in the compact result window. Replays stop counting at completion.",
-    "LastUpdate": "1798186704"
+    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.6.3/CraftPivot-plugin.zip",
+    "Changelog": "Start crafting while Raphael solves in the background. Keep pending comparisons after switching recipes and show live and replay step counts in the result window.",
+    "LastUpdate": "1798186865",
+    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.6.3/CraftPivot-plugin.zip"
   }
 ]
