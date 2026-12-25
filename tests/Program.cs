@@ -82,5 +82,5 @@ Check(!gate.Ready(burst with { Step = 14 }, 50) && !gate.Running, "stop on unexp
 gate.Start(12, 0);
 gate.Stop();
 Check(!gate.Ready(burst, 100), "manual stop");
+ConditionChecks.Run(Check);
 Console.WriteLine($"{count} checks passed.");
-

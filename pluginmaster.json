@@ -3,8 +3,8 @@
     "Author": "Solterax",
     "Name": "Craft Pivot",
     "InternalName": "CraftPivot",
-    "AssemblyVersion": "0.2.0.0",
-    "Description": "Live next-action advice and a projected rotation. Compares touch combos with condition opportunities and lets you cap each Stellar action per craft. Use /craftpivot for settings. Experimental estimates. Start Auto for one craft or follow suggestions manually. Use /craftpivot stop to stop.",
+    "AssemblyVersion": "0.3.0.0",
+    "Description": "Live next-action advice and a projected rotation. Compares touch combos with condition opportunities and lets you cap each Stellar action per craft. Use /craftpivot for settings and /craftpivot stats for condition history. Specialist delineation spending is opt-in. Experimental estimates. Start Auto for one craft or follow suggestions manually. Use /craftpivot stop to stop.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/Solterax/CraftPivot",
     "Tags": [
@@ -19,9 +19,9 @@
     "LoadPriority": 0,
     "Punchline": "Recalculate crafting rotations after every step, including Cosmic Exploration.",
     "AcceptsFeedback": true,
-    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.2.0/CraftPivot-plugin.zip",
-    "LastUpdate": "1798182896",
-    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.2.0/CraftPivot-plugin.zip",
-    "Changelog": "Adds opt-in Auto for the current craft, the Archaeological Extraction Resin strategy and a Muscle Memory progress fix. Use /craftpivot stop to cancel. Experimental, tested offline only. Try Trial Synthesis first."
+    "Changelog": "Track local condition history with /craftpivot stats. Compare next-step probabilities by recipe, condition set, Miracle and specialist rerolls. Optional specialist advice and Auto can use up to five Crafter's Delineations per craft when enabled. Spending defaults to off. Tested offline only.",
+    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.3.0/CraftPivot-plugin.zip",
+    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.3.0/CraftPivot-plugin.zip",
+    "LastUpdate": "1798183460"
   }
 ]

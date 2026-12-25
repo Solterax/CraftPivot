@@ -35,11 +35,11 @@ static class Resin
     }
     static readonly float[] ev = new float[300 * 16 * 11 * 7 * 6 * 3];
     // Approximate expected quality using normal condition odds. Re-evaluate the actual condition every step.
-    static double Expected(State s, RecipeStats r)
+    static double Expected(State s, RecipeStats r, double[]? live = null)
     {
         if (s.P >= r.Goal || s.Cp < 18) return 0;
         int idx = (((((s.Cp * 16 + (s.D - 1) / 5) * 11 + s.IQ) * 7 + s.Inn) * 6 + s.GS) * 3 + (s.Combo == Touch ? 1 : s.Combo is Standard or Observe ? 2 : 0));
-        float v = ev[idx];
+        float v = live == null ? ev[idx] : 0;
         if (v != 0) return v - 1;
         s.Q = 0; s.D = (s.D + 4) / 5 * 5;
         double normal = 0, good = 0, excellent = 0;
@@ -53,18 +53,40 @@ static class Resin
             good = Math.Max(good, n.Q + cont);
             excellent = Math.Max(excellent, n.Q * 4 / 1.75 + cont);
         }
+        // Never put live weights into the shared table. Only the next roll has a known source.
+        if (live != null)
+        {
+            double total = 0;
+            foreach (var c in ConditionBook.All)
+            {
+                double probability = live[(int)c];
+                if (probability <= 0) continue;
+                double value = c switch { Normal => normal, Good => good, Excellent => excellent, _ => 0 };
+                if (c is not (Normal or Good or Excellent))
+                {
+                    s.Condition = c;
+                    foreach (var action in moves)
+                    {
+                        if (!Solver.Advance(r, s, Solver.Skills[(int)action - 1], out var n)) continue;
+                        value = Math.Max(value, n.Q + (action == Blessing ? 0 : Expected(n, r)));
+                    }
+                }
+                total += probability * value;
+            }
+            return total;
+        }
         double best = .71 * normal + .25 * good + .04 * excellent;
         ev[idx] = (float)(best + 1);
         return best;
     }
-    public static Plan? Project(RecipeStats r, State s, CancellationToken token = default)
+    public static Plan? Project(RecipeStats r, State s, CancellationToken token = default, double[]? live = null)
     {
         if (!Matches(r)) return null;
         List<Move> path = new();
         for (int i = 0; i < 60; i++)
         {
             token.ThrowIfCancellationRequested();
-            var m = Next(s, r);
+            var m = Next(s, r, i == 0 ? live : null);
             if (m == None) return null;
             path.Add(m);
             if (m == Miracle) return new(path.ToArray(), s);
@@ -75,7 +97,7 @@ static class Resin
         return null;
     }
 
-    public static Move Next(State s, RecipeStats r)
+    public static Move Next(State s, RecipeStats r, double[]? live = null)
     {
         if (!Matches(r) || s.D is < 1 or > 80 || s.Cp is < 0 or > 776 || s.IQ is < 0 or > 10 ||
            s.Inn is < 0 or > 6 || s.GS is < 0 or > 5 || s.Manip > 0 || s.Waste > 0 || s.Appraisal > 0 ||
@@ -120,7 +142,7 @@ static class Resin
             }
             if (s.Cp < 300)
             {
-                double future = m == Blessing ? 0 : Expected(n, r);
+                double future = m == Blessing ? 0 : Expected(n, r, live);
                 if (s.MiracleActive) future = .55 * future + .45 * remaining;
                 score = n.Q - s.Q + future;
                 if (s.GS > 1 && s.IQ == 10 && m == Observe && s.Condition == Normal && s.Inn > 1 && s.Cp >= 31) score += 500;
@@ -132,4 +154,3 @@ static class Resin
         return chosen;
     }
 }
-

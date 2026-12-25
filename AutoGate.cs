@@ -8,6 +8,7 @@ sealed class AutoGate
     public string Message { get; private set; } = "";
     private int step;
     private Move sent;
+    private int stock;
     private long deadline;
 
     public void Start(int current, long now)
@@ -25,8 +26,9 @@ sealed class AutoGate
         Message = reason;
     }
 
-    public void Sent(Move action, long now)
+    public void Sent(Move action, long now, int inventory = 0)
     {
+        stock = inventory;
         sent = action;
         deadline = now + 8000;
     }
@@ -37,7 +39,12 @@ sealed class AutoGate
         if (now > deadline) { Stop("Auto stopped. No game confirmation or usable action."); return false; }
         if (sent != Move.None)
         {
-            if (sent == Move.Miracle)
+            if (Specialist.CostsItem(sent))
+            {
+                if (s.Step == step && (s.Special.Stock >= stock || sent == Move.HeartAndSoul && !s.Heart ||
+                    sent == Move.QuickInnovation && s.Inn == 0)) return false;
+            }
+            else if (sent == Move.Miracle)
             {
                 if (s.Step == step && !s.MiracleActive) return false;
             }

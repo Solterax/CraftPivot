@@ -10,27 +10,40 @@ A live crafting advisor for Dalamud API 15. Install Craft Pivot from [Solterax's
 - The solver tries lower Steady Hand budgets first. It saves charges when it can already meet the target. In the general solver, Miracle is a timed opportunity, recommended on a Normal step after the opener with at least five projected actions left, below target and outside a combo, Great Strides or Muscle Memory. Recheck after using it.
 - Centered can show a separate optional gamble with quality estimates for both outcomes. The main plan only uses uncertain actions under Stellar Steady Hand.
 
+## Condition statistics
+
+Open `/craftpivot stats` or click **Condition statistics**. Follow the active craft or select a saved recipe, source and previous condition. Pool recipes to see a whole condition set. Starting odds, observed percentages, sample counts and adjusted odds are shown separately. Fixed transitions such as Excellent to Poor are excluded from the random roll totals. A dash means no samples yet.
+
+Craft Pivot stores counts locally for regular steps, Material Miracle activation, Miracle steps and specialist rerolls inside and outside Miracle. The first step, skipped steps and ambiguous buff boundaries are excluded. Results are sampled from stable game snapshots, so very fast changes can be missed. Counts are saved at craft end, every 25 observations and on plugin unload.
+
+Learning starts enabled. The prior has the weight of 100 observations. Other recipes with the same condition set, expert status and level band contribute up to 100 more. Personal recipe observations eventually dominate. Rerolls start with the adjusted step estimates, then build their own history. Turning off learning keeps collecting observations and reverts planning to the starting estimates. The solver compares acting now with Observe on eligible finishing routes and uses adjusted next-step odds in the resin endgame. Later steps remain estimates.
+
+Normal recipe estimates use 25% Good from level 63 onward, 20% below it, and 4% Excellent. Miracle starts with equal weights for six outcomes. Expert priors use the [community measurements in Artisan](https://github.com/PunishXIV/Artisan/blob/516afcbaa5dd7434f029cf68791183c49da6e1aa/Artisan/CraftingLogic/State.cs#L61-L88). Unknown expert sets start with equal weights for eligible random conditions. These are estimates.
+
+## Specialist actions
+
+Enable **Use Crafter's Delineations** in `/craftpivot` to allow specialist advice and Auto spending. It defaults to off. Each activation spends one delineation. With the appropriate soul crystal, inventory and game availability, the planner can consider Careful Observation up to three times, Heart and Soul once and Quick Innovation once per synthesis. A craft can spend up to five. It compares a paid option to the current projected finish and skips spending if the target is already forecast. Auto waits for inventory confirmation and any applicable buff. Specialist follow-ups are recalculated after activation.
+
 ## Archaeological Extraction Resin
 
 Use Carpenter 100 with the perfected Cosmic tool, 5,933 craftsmanship, 5,470 control and 649 CP before food. Apply HQ All i Pebre and HQ Cunning Craftsman's Tisane for 5,933 / 5,585 / 776. Set 100% quality and one Miracle. The specialized planner matches recipe 37987, base progress 315 and base quality 305 with enhanced Good. Unsupported states and setups use the general solver.
 
 The opener aims for 7,182 / 7,200 progress, leaving a free Basic Synthesis finish. It takes spare Tricks of the Trade opportunities, activates Miracle around step 8 and compares projected quality under normal conditions with an estimate of condition opportunities. The preview pauses for Miracle. Unknown conditions in the preview are estimates.
 
-### Offline experiment
+### Version 0.2.0 offline experiment
 
 Across 5,000 matched seeds, the corrected general solver capped quality 87.46% of the time. The specialized strategy capped 97.64% at three seconds per action and 98.50% with estimated animation lengths. In 10,000 fresh simulations with estimated animations, all crafts finished and 9,813 capped quality. These figures are specific to the setup and model. Live results can differ.
 
-Reproduce the fresh simulation with `dotnet run -c Release --project tests -- 10000 800000 0`. Arguments are count, initial seed and number of Miracle steps. Zero models 45 seconds with 1.25 seconds for buffs and 2.5 seconds for other actions. The model samples six equally likely Miracle conditions, then 25% Good and 4% Excellent from Normal. It does not include latency, frame timing or solver overhead. The model uses a single Miracle per craft and no specialist actions.
+Run the fixed-odds benchmark without the live learning and specialist layers with `dotnet run -c Release --project tests -- 10000 800000 0`. Arguments are count, initial seed and number of Miracle steps. Zero models 45 seconds with 1.25 seconds for buffs and 2.5 seconds for other actions. The model samples six equally likely Miracle conditions, then 25% Good and 4% Excellent from Normal. It does not include latency, frame timing or solver overhead. The model uses a single Miracle per craft and no specialist actions.
 
 ## Model and limitations
 
 This is an independent bounded beam search, not an optimality guarantee. It explores individual actions up to 55 steps ahead. It compares projected finishes by capped quality, charges saved, action count and remaining resources. It also checks the previous rotation against the new state. Good Omen, Robust and Excellent have explicit follow-ups. Other unknown conditions default to Normal. For example, with 10 Inner Quiet and Great Strides, Good can make an immediate Byregot's Blessing stronger than adding Innovation and losing Good.
 
-The simulator covers common leveling and endgame actions. It reads active Heart and Soul and Final Appraisal but does not plan their activation or specialist consumables. Enhanced Good is estimated from tool level and rarity. Recipe scaling, action highlights, status timing and duty charges depend on the live game client. Experimental release tested offline only. Auto can finish below your requested target. It checks recipe requirements separately. Do not run another action executor at the same time.
+The simulator covers common leveling and endgame actions. It reads active Final Appraisal but does not plan its activation. Enhanced Good is estimated from tool level and rarity. Recipe scaling, action highlights, status timing and duty charges depend on the live game client. Experimental release tested offline only. Auto can finish below your requested target. It checks recipe requirements separately. Do not run another action executor at the same time.
 
 ## Development
 
 Use .NET 10 and Dalamud API 15 reference assemblies. Set DALAMUD_HOME to their directory if needed. Run `dotnet build -c Release` and `dotnet run --project tests -c Release`. Tests exercise the standalone simulator and search without launching the game.
 
 Technical references include [FFXIVClientStructs](https://github.com/aers/FFXIVClientStructs), [XIVAPI](https://v2.xivapi.com/), [Artisan](https://github.com/PunishXIV/Artisan) and the [expert crafting guide](https://www.icy-veins.com/ffxiv/expert-crafting).
-

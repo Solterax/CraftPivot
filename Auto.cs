@@ -48,6 +48,9 @@ public sealed unsafe partial class Plugin
             Move.Miracle => 41269,
             Move.Tricks => 100371,
             Move.Eye => 100283,
+            Move.CarefulObservation => 100395,
+            Move.HeartAndSoul => 100419,
+            Move.QuickInnovation => 100459,
             _ => 0
         };
         if (id == 0 || move is Move.Steady or Move.Miracle || job == 8) return id;
@@ -80,7 +83,11 @@ public sealed unsafe partial class Plugin
         var player = objects.LocalPlayer;
         if (player == null || am == null || am->AnimationLock > 0 || am->ActionQueued || am->CastActionId != 0) return;
         var move = plan.Moves[0];
-        if (move == Move.Miracle)
+        if (Specialist.CostsItem(move))
+        {
+            if (!config.Delineations || !x.S.Special.Can(move)) { auto.Stop("Specialist action unavailable."); return; }
+        }
+        else if (move == Move.Miracle)
         {
             if (x.S.Miracles < 1 || x.S.MiracleActive) return;
         }
@@ -94,7 +101,7 @@ public sealed unsafe partial class Plugin
         if (id == 0) { auto.Stop("Auto stopped. Unknown action."); return; }
         var type = id >= 100000 ? ActionType.CraftAction : ActionType.Action;
         if (am->GetActionStatus(type, id) != 0 || Read() != snapshot || !auto.Running) return;
-        auto.Sent(move, now);
+        auto.Sent(move, now, x.S.Special.Stock);
         if (!am->UseAction(type, id)) auto.Stop("Auto stopped. Game rejected the action.");
     }
 }

@@ -19,6 +19,9 @@ public class Config : IPluginConfiguration
     public int Miracle = 1;
     public int Steady = 1;
     public bool AutoShow = true;
+    public bool Delineations = false;
+    public bool Learn = true;
+    public List<RecipeHistory> History = new();
 }
 
 public sealed unsafe partial class Plugin : IDalamudPlugin
@@ -47,7 +50,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     {
         this.pi = pi; this.commands = commands; this.gui = gui; this.objects = objects; this.data = data; this.log = log;
         config = pi.GetPluginConfig() as Config ?? new();
-        commands.AddHandler("/craftpivot", new CommandInfo((_, args) => { if (args.Trim().Equals("stop", StringComparison.OrdinalIgnoreCase)) auto.Stop(); else settings = !settings; }) { HelpMessage = "Show Craft Pivot settings and advice." });
+        book = new(config.History);
+        commands.AddHandler("/craftpivot", new CommandInfo((_, args) => { if (args.Trim().Equals("stop", StringComparison.OrdinalIgnoreCase)) auto.Stop(); else if (args.Trim().Equals("stats", StringComparison.OrdinalIgnoreCase)) OpenStats(); else settings = !settings; }) { HelpMessage = "Settings and advice. Use /craftpivot stats for condition rates or /craftpivot stop to cancel Auto." });
         pi.UiBuilder.OpenConfigUi += Open;
         pi.UiBuilder.OpenMainUi += Open;
         pi.UiBuilder.Draw += Draw;
@@ -59,6 +63,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         pi.UiBuilder.OpenConfigUi -= Open;
         pi.UiBuilder.OpenMainUi -= Open;
         commands.RemoveHandler("/craftpivot");
+        SaveHistory();
         Stop();
     }
     private void Stop()
@@ -92,6 +97,9 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         var ui = (AddonSynthesis*)gui.GetAddonByName("Synthesis").Address;
         if (ui == null || !ui->IsVisible || player == null)
         {
+            book.End();
+            live = null;
+            SaveHistory();
             active = false;
             lastStep = recipeId = 0;
             return null;
@@ -110,6 +118,9 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         if (recipeId != id || step < lastStep)
         {
             auto.Stop();
+            book.End();
+            live = null;
+            previous = null;
             recipeId = (int)id;
             miracles.Reset(); steady.Reset();
         }
@@ -168,6 +179,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                 if (duty->ActionId[i] == 41269) s.Miracles = miracles.Available(miracleCharges = count, config.Miracle);
                 if (duty->ActionId[i] == 46843) s.Charges = steady.Available(steadyCharges = count, config.Steady);
             }
+        s.Special = Availability(job, level, inv, am, s);
+        live ??= book.Find((int)id, recipe.ItemResult.Value.Name.ToString(), table.ConditionsFlag, recipe.IsExpert, level >= 63);
         return (r, s);
     }
 
@@ -188,6 +201,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                         previousStep = prior.S.Step;
                     }
                     if (current == null) previous = null;
+                    if (current == null) book.End();
+                    currentOdds = null;
                     Stop();
                     snapshot = current;
                     changed = now;
@@ -198,7 +213,19 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                     var token = cancel.Token;
                     var tail = previous != null && previousStep + 1 == input.S.Step ? previous[1..] : null;
                     bool resin = recipeId == 37987 && config.Miracle == 1 && (input.S.Miracles == 1 || miracles.Used == 1 || input.S.MiracleActive);
-                    pending = Task.Run(() => (resin ? Resin.Project(input.R, input.S, token) : null) ?? Solver.Solve(input.R, input.S, token, tail), token);
+                    book.See(live!, input.S);
+                    if (book.Unsaved >= 25) SaveHistory();
+                    var odds = book.Read(live!, input.S.MiracleActive ? 1 : 0, (int)input.S.Condition, false, config.Learn).Used;
+                    currentOdds = odds;
+                    var rerollOdds = input.S.Special.Can(Move.CarefulObservation)
+                        ? book.Read(live!, input.S.MiracleActive ? 4 : 3, (int)input.S.Condition, false, config.Learn).Used : odds;
+                    int required = requiredQuality;
+                    pending = Task.Run(() =>
+                    {
+                        var plan = (resin ? Resin.Project(input.R, input.S, token, odds) : null) ?? Solver.Solve(input.R, input.S, token, tail);
+                        plan = Lookahead.Choose(input.R, input.S, plan, odds, required);
+                        return Specialist.Improve(input.R, input.S, plan, rerollOdds, required);
+                    }, token);
                 }
                 TryAuto(now);
             }
@@ -210,6 +237,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                 log.Error(e, "Reading synthesis");
             }
         }
+        Statistics();
         if (!auto.Running && !settings && !(active && config.AutoShow)) return;
         if (ImGui.Begin("Craft Pivot", ImGuiWindowFlags.AlwaysAutoResize))
         {
@@ -232,10 +260,15 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                 if (auto.Message.Length > 0) ImGui.TextDisabled(auto.Message);
             }
             if (ImGui.Button(settings ? "Hide settings" : "Settings")) settings = !settings;
+            ImGui.SameLine();
+            if (ImGui.Button("Condition statistics")) OpenStats();
             if (settings)
             {
                 ImGui.Separator();
                 bool edit = ImGui.Checkbox("Show during synthesis", ref config.AutoShow);
+                edit |= ImGui.Checkbox("Learn from observed conditions", ref config.Learn);
+                edit |= ImGui.Checkbox("Use Crafter's Delineations", ref config.Delineations);
+                ImGui.TextDisabled("Each specialist action consumes one. Auto can spend up to five per craft.");
                 ImGui.SetNextItemWidth(160);
                 edit |= ImGui.SliderInt("Quality target", ref config.Target, 0, 100, "%d%%");
                 ImGui.TextDisabled("Maximum uses per craft (0 disables)");
@@ -253,6 +286,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     {
         ImGui.TextUnformatted($"Step {s.Step}    {s.Condition}    IQ {s.IQ}    {s.Cp} CP    {s.D} durability");
         ImGui.TextUnformatted($"Progress {s.P}/{r.Goal}    Quality {s.Q}/{r.Target}");
+        if (config.Delineations) ImGui.TextUnformatted($"Specialist    {s.Special.Stock} delineations available");
+        if (currentOdds is { } rates) ImGui.TextDisabled($"Next step    Good {rates[1]:P1}    Excellent {rates[2]:P1}");
         if (seconds > 0 || miracleCharges > 0 || miracles.Used > 0)
             ImGui.TextUnformatted($"Miracle   {s.Miracles} usable / {miracleCharges} left    {seconds}s");
         if (s.Steady > 0 || steadyCharges > 0 || steady.Used > 0)
@@ -265,7 +300,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         {
             var next = plan.Moves[0];
             ImGui.TextColored(new Vector4(.45f, .94f, .78f, 1), Solver.Name(next));
-            if (next == Move.Miracle) ImGui.TextDisabled("Recalculate after the condition changes.");
+            if (next is Move.Miracle or Move.CarefulObservation) ImGui.TextDisabled(plan.Alternative ?? "Recalculate after the condition changes.");
+            else if (Specialist.CostsItem(next)) ImGui.TextDisabled($"Costs 1 delineation. Planned follow-up: {Solver.Name(plan.Moves[1])}");
             else
             {
                 if (s.Combo != Move.None)
@@ -287,4 +323,3 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         }
     }
 }
-
