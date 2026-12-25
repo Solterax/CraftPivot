@@ -261,7 +261,7 @@ public sealed unsafe partial class Plugin
         var viewport = ImGui.GetMainViewport().WorkSize;
         float width = Math.Min(viewport.X * .97f, Unit * 27);
         ImGui.SetNextWindowSizeConstraints(new(width, 0), new(width, viewport.Y * .95f));
-        bool visible = ImGui.Begin("Raphael result###CraftPivotResult", ref showResult,
+        bool visible = ImGui.Begin($"Raphael result {VersionText}###CraftPivotResult", ref showResult,
             ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoFocusOnAppearing);
         try
         {

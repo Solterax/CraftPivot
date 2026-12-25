@@ -149,7 +149,7 @@ public sealed partial class Plugin
         ImGui.SetNextWindowBgAlpha(1);
         if (nextCollapsed is bool collapse) { ImGui.SetNextWindowCollapsed(collapse, ImGuiCond.Always); nextCollapsed = null; }
         ImGui.PushStyleColor(ImGuiCol.Text, Colours[Tone.Heading]);
-        bool show = ImGui.Begin("Craft Pivot###Craft Pivot", ref visible, ImGuiWindowFlags.None);
+        bool show = ImGui.Begin($"Craft Pivot {VersionText}###Craft Pivot", ref visible, ImGuiWindowFlags.None);
         ImGui.PopStyleColor();
         try
         {
