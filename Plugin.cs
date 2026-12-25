@@ -46,7 +46,12 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     private readonly IPluginLog log;
     private readonly Config config;
     private readonly Activity activity;
-    private sealed class Measurement { public long Us, Bytes; }
+    private sealed class Measurement
+    {
+        public long Us, Bytes;
+        public readonly long Started = Environment.TickCount64;
+        public volatile string Stage = "Starting solver";
+    }
     private Measurement? measurement;
     private bool settings;
     private int recipeId, lastStep, seconds;
@@ -268,13 +273,19 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                     {
                         long start = System.Diagnostics.Stopwatch.GetTimestamp();
                         long before = GC.GetAllocatedBytesForCurrentThread();
+                        measure.Stage = "Checking Raphael rotation";
                         var result = ReliableRotation.Check(rotation, activeRecipe, input.R, input.S, flags, expert, token);
                         if (result == null)
                         {
+                            measure.Stage = "Solving rotation";
                             var plan = (resin ? Resin.Project(input.R, input.S, token, odds) : null) ?? Solver.Solve(input.R, input.S, token, tail);
+                            measure.Stage = "Checking conditions";
                             plan = Lookahead.Choose(input.R, input.S, plan, odds, required);
+                            measure.Stage = "Checking Inner Quiet";
                             plan = Solver.PreserveStacks(input.R, input.S, plan, token);
+                            measure.Stage = "Checking specialist options";
                             result = Specialist.Improve(input.R, input.S, plan, rerollOdds, required);
+                            measure.Stage = "Finding a safe finish";
                             result = Completion.Ensure(input.R, input.S, result, required, token);
                         }
                         measure.Us = (long)System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMicroseconds;

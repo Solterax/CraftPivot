@@ -31,18 +31,32 @@ sealed class AutoGate
         Message = reason;
     }
 
+    // Each polling pass sets the first blocker it encounters. Keep that
+    // reason on timeout so a stopped craft still explains what happened.
+    public void Pause(string reason)
+    {
+        if (Running) Message = reason;
+    }
+
     public void Sent(Move action, long now, int inventory = 0, int delay = 0)
     {
         notBefore = now + (Single ? 0 : delay);
         stock = inventory;
         sent = action;
+        Message = $"Confirming {Solver.Name(action)}";
         deadline = now + 8000;
     }
 
     public bool Ready(State s, long now)
     {
         if (!Running) return false;
-        if (now > deadline) { Stop(Single ? "Step not confirmed. Check the craft before trying again." : "Auto stopped. No game confirmation or usable action."); return false; }
+        if (now > deadline)
+        {
+            string reason = sent != Move.None ? $"{Solver.Name(sent)} not confirmed" :
+                Message.Length > 0 ? Message : "No usable action";
+            Stop($"{(Single ? "Step" : "Auto")} timed out. {reason}");
+            return false;
+        }
         if (sent != Move.None)
         {
             if (Specialist.CostsItem(sent))
@@ -64,6 +78,12 @@ sealed class AutoGate
             deadline = Math.Max(now, notBefore) + 10000;
         }
         if (s.Step != step) { Stop("Auto stopped. Unexpected step change."); return false; }
-        return now >= notBefore;
+        if (now < notBefore)
+        {
+            Message = $"Action delay   {(notBefore - now + 99) / 100 / 10.0:F1}s left";
+            return false;
+        }
+        Message = "";
+        return true;
     }
 }

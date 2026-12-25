@@ -159,7 +159,7 @@ public sealed partial class Plugin
             if (!visible) { StopCrafting(); context.Dismissed = true; settings = false; return; }
             if (!show) return;
             // The action row stays anchored even when the solver has no result yet.
-            if (ImGui.BeginChild("##header", new Vector2(0, 7 * ImGui.GetTextLineHeightWithSpacing()), false))
+            if (ImGui.BeginChild("##header", new Vector2(0, 8 * ImGui.GetTextLineHeightWithSpacing()), false))
             {
                 if (snapshot is { } x) Advice(x.R, x.S);
                 else if (context.Selection is { } preview)
@@ -170,7 +170,12 @@ public sealed partial class Plugin
                     if (preview.Quality > 0) Pair($"Max quality   {preview.Quality:N0}", $"Target   {config.Target}%", Ink, Muted);
                     ImGui.TextDisabled("Start synthesis for live advice.");
                 }
-                else ImGui.TextDisabled(context.Live ? "Waiting for craft data..." : "Select a recipe or start synthesis.");
+                else if (context.Live)
+                {
+                    ImGui.TextDisabled("Waiting for craft data...");
+                    StepReason(null);
+                }
+                else ImGui.TextDisabled("Select a recipe or start synthesis.");
             }
             ImGui.EndChild();
             Divider();
@@ -224,7 +229,6 @@ public sealed partial class Plugin
                             ImGui.SameLine();
                             if (Button("Stop batch", true)) StopCrafting();
                         }
-                        if (auto.Message.Length > 0) ImGui.TextWrapped(auto.Message);
                         if (snapshot is { } craft) Forecast(craft.R, craft.S);
                     }
                     ImGui.EndChild();
@@ -301,11 +305,36 @@ public sealed partial class Plugin
         if (edit) { auto.Stop(); Stop(); pi.SavePluginConfig(config); }
     }
 
+    private void StepReason(Plan? plan)
+    {
+        bool stopped = !auto.Running && auto.Message.Length > 0;
+        string reason = transitioning ? "Finishing previous action" :
+            auto.Message.Length > 0 ? auto.Message :
+            snapshot == null ? "Reading synthesis" :
+            pending == null || !pending.IsCompleted ? SolverWait(Environment.TickCount64) :
+            pending.IsFaulted ? "Solver error" :
+            plan == null ? "No reliable finish found" :
+            auto.Running ? "Checking action readiness" : "Ready for manual use";
+        var color = stopped || pending?.IsFaulted == true ? Bad : Muted;
+        string line = $"Next step   ·   {reason}";
+        if (ImGui.CalcTextSize(line).X <= Width) ImGui.TextColored(color, line);
+        else
+        {
+            // Reserve a single row even for verbose game messages.
+            string shortText = reason;
+            while (shortText.Length > 1 && ImGui.CalcTextSize(shortText + "...").X > Width)
+                shortText = shortText[..^1];
+            ImGui.TextColored(color, shortText == reason ? reason : shortText + "...");
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(reason);
+        }
+    }
+
     private void Advice(RecipeStats r, State s)
     {
         var plan = pending is { IsCompletedSuccessfully: true } ? pending.Result : null;
         var status = pending == null || !pending.IsCompleted ? "Recalculating..." : "No reliable finish found";
         Pair(plan == null ? status : Solver.Name(plan.Moves[0]), $"Step {s.Step}   ·   {s.Condition}", Gold, Colours[Tone.Streak]);
+        StepReason(plan);
         Pair($"{s.Cp} CP   ·   {s.D} durability", $"Inner Quiet {s.IQ}", Muted, Muted);
         Divider();
         Gauge("Progress", s.P, r.Goal);
@@ -314,8 +343,8 @@ public sealed partial class Plugin
 
     private void Forecast(RecipeStats r, State s)
     {
-        if (currentOdds is { } odds) Pair("Next step", $"Good {odds[1]:P1}   ·   Excellent {odds[2]:P1}", Muted, Muted);
-        else ImGui.TextDisabled("Next step   ·   Recalculating...");
+        if (currentOdds is { } odds) Pair("Next condition", $"Good {odds[1]:P1}   ·   Excellent {odds[2]:P1}", Muted, Muted);
+        else ImGui.TextDisabled("Next condition   ·   Recalculating...");
         var plan = pending is { IsCompletedSuccessfully: true } ? pending.Result : null;
         if (plan != null)
         {
