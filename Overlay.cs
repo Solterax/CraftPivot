@@ -127,6 +127,7 @@ public sealed partial class Plugin
         try
         {
             Statistics();
+            ResultWindow();
             if (auto.Running || settings || config.AutoShow && context.Show(now)) DrawOverlay(now);
             if (draft != null) DrawAppearance(draft);
         }

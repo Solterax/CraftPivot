@@ -43,7 +43,11 @@ public sealed unsafe partial class Plugin
 
     private void TrackComparison(uint id, RecipeStats r, State s, int minimum)
     {
-        if (s.Step == 1) tracking ??= new(id, r, s, minimum);
+        if (s.Step == 1 && tracking == null)
+        {
+            showResult = false;
+            tracking = new(id, r, s, minimum);
+        }
         if (tracking is { } t && t.Id == id && s.Step <= 256) t.Conditions[s.Step] = s.Condition;
     }
 
@@ -55,7 +59,7 @@ public sealed unsafe partial class Plugin
         t.Progress = progress;
         t.Quality = quality;
         lastTrace = t;
-        if (t.Id == macro?.Input.Id) OpenStats(4);
+        ShowResult(t);
     }
 
     private uint requested, candidate;
@@ -126,7 +130,7 @@ public sealed unsafe partial class Plugin
         baseline = macro.Replay(r, new(1, 0, macro.Input.Initial, r.Durability, r.MaxCp, CanFree: r.Level >= 100));
         expandRotation = true;
         scrollStep = 0;
-        if (lastTrace?.Id == macro.Input.Id) OpenStats(4);
+        if (lastTrace != null && tracking == null) ShowResult(lastTrace);
     }
 
     private void GenerateControls(bool detailed)
@@ -185,6 +189,49 @@ public sealed unsafe partial class Plugin
             if (!detailed) scrollStep = step;
         }
         ImGui.EndChild();
+    }
+
+    private bool showResult;
+    private (string Name, Trace Craft, MacroResult Replay)? resultSnapshot;
+
+    private void ShowResult(Trace craft)
+    {
+        if (macro is not { } m || m.Input.Id != craft.Id) return;
+        resultSnapshot = (m.Input.Name, craft, m.Replay(craft.Stats, craft.Start, craft.Conditions));
+        showResult = true;
+    }
+
+    private void ResultWindow()
+    {
+        if (!showResult || resultSnapshot is not { } summary) return;
+        var viewport = ImGui.GetMainViewport().WorkSize;
+        float width = Math.Min(viewport.X * .97f, Unit * 23);
+        ImGui.SetNextWindowSizeConstraints(new(width, 0), new(width, viewport.Y * .95f));
+        bool visible = ImGui.Begin("Raphael result###CraftPivotResult", ref showResult,
+            ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoFocusOnAppearing);
+        try
+        {
+            if (!visible) return;
+            var (name, craft, replay) = summary;
+            ImGui.TextWrapped(name);
+            Divider();
+            bool finished = craft.Progress >= craft.Stats.Goal && craft.Quality >= craft.Minimum;
+            bool valid = replay.Error == null && replay.End.Q >= craft.Minimum;
+            int cap = craft.Stats.Target;
+            string Score(int q) => cap > 0 ? $"{q:N0} / {cap:N0}" : "Finished";
+            Pair("Your craft", craft.Quality == null ? "Unconfirmed" : finished ? Score(craft.Quality.Value) : "Failed",
+                Ink, finished ? Good : Muted);
+            Pair(replay.Missing > 0 ? "Raphael (est.)" : "Raphael",
+                replay.Error != null ? "Unavailable" : valid ? Score(replay.End.Q) : "Below minimum",
+                Ink, valid ? Gold : Muted);
+            if (finished && valid && cap > 0)
+            {
+                int difference = craft.Quality!.Value - replay.End.Q;
+                ImGui.TextColored(difference == 0 ? Muted : difference > 0 ? Good : Gold,
+                    difference == 0 ? "Same quality" : difference > 0 ? $"You led by {difference:N0} quality" : $"Raphael led by {-difference:N0} quality");
+            }
+        }
+        finally { ImGui.End(); }
     }
 
     private void ComparisonView()
