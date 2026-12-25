@@ -197,7 +197,13 @@ static class Solver
     private static double Value(RecipeStats r, State s, int depth) =>
         Math.Min(s.Q, r.Target) * 1000000.0 + s.Charges * 10000 - depth * 100 + s.Cp * .05 + s.D * .1;
 
-    private static Plan? Search(RecipeStats r, State start, CancellationToken token)
+    internal static Plan? ProgressRoute(RecipeStats r, State start, int minimum, CancellationToken token)
+    {
+        var route = Search(r with { Target = minimum }, start, token, true);
+        return route != null && route.End.Q >= minimum ? route : null;
+    }
+
+    private static Plan? Search(RecipeStats r, State start, CancellationToken token, bool rescue = false)
     {
         List<Node> frontier = [new(start, null, Move.None, 0)];
         var bands = Enumerable.Range(0, 30).Select(_ => new PriorityQueue<Node, double>()).ToArray();
@@ -210,6 +216,7 @@ static class Solver
             foreach (var parent in frontier)
                 foreach (var a in Skills)
                 {
+                    if (rescue && parent.S.Q >= r.Target && (a.Quality > 0 || a.Id is Move.Innovation or Move.Strides or Move.Eye)) continue;
                     if (!Advance(r, parent.S, a, out var s)) continue;
                     if (s.P >= r.Goal)
                     {
@@ -219,6 +226,7 @@ static class Solver
                     }
                     var band = bands[10 * s.P / r.Goal + (s.IQ == 0 && s.Q > start.Q ? 10 : s.GS > 0 ? 20 : 0)];
                     var rank = Rank(r, s);
+                    if (rescue) rank += 4.0 * s.P / r.BaseP;
                     if (band.Count >= 24 && band.Peek().Score >= rank || !seen.Add(s)) continue;
                     if (band.Count >= 24) band.Dequeue();
                     band.Enqueue(new(s, parent, a.Id, rank), rank);

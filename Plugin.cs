@@ -255,6 +255,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                         var plan = (resin ? Resin.Project(input.R, input.S, token, odds) : null) ?? Solver.Solve(input.R, input.S, token, tail);
                         plan = Lookahead.Choose(input.R, input.S, plan, odds, required);
                         var result = Specialist.Improve(input.R, input.S, plan, rerollOdds, required);
+                        result = Completion.Ensure(input.R, input.S, result, required, token);
                         measure.Us = (long)System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMicroseconds;
                         measure.Bytes = GC.GetAllocatedBytesForCurrentThread() - before;
                         return result;

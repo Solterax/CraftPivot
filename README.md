@@ -4,7 +4,7 @@ A live crafting advisor for Dalamud API 15. Install Craft Pivot from [Solterax's
 
 ## How to use it
 
-- Set a quality target from 0 to 100 percent. The solver respects the recipe's required quality as a minimum target. A below-target warning means the forecast can fall short and the craft may fail.
+- Set a quality target from 0 to 100 percent. Craft Pivot keeps improving quality while it has a finishing route. If it cannot reach your target, it still finishes. When the main search loses a route, it checks immediate synthesis moves, then searches again prioritising progress. Auto can switch to a game-ready finish if an action remains unavailable. Use next step only attempts the displayed move. A mandatory recipe minimum still applies. If no reliable finish is available, the plugin does not force a failed synthesis.
 - When Auto is off, **Use next step** attempts the displayed action once. It requires an active synthesis and a ready plan. It never queues the click for a later step. Wait for confirmation before using it again.
 - Read the highlighted next action. Expand Projected rotation to see the rest of the estimate. The next live snapshot supersedes the estimate even when you use a different action.
 - Set separate per-craft recommendation limits for Material Miracle and Stellar Steady Hand. Each slider is shown only during an active Cosmic mission with the corresponding duty action equipped and charged. Each defaults to one. Zero disables recommendations. Available uses are capped by current charges. Spending is counted from observed charge decreases, including manual uses. Reloading mid-craft loses the earlier count. Limits reset each craft even when the mission shares charges across crafts.

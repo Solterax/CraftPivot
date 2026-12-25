@@ -252,6 +252,12 @@ public sealed partial class Plugin
             if (next is Move.Miracle or Move.CarefulObservation) ImGui.TextDisabled("Recheck after the condition changes.");
             else if (plan.Moves[^1] == Move.Miracle) ImGui.TextDisabled("Preview ends at Material Miracle.");
             else if (r.Target > 0) Pair($"Forecast   {Math.Min(plan.End.Q, r.Target):N0} quality", $"{plan.Moves.Length} actions", plan.End.Q >= r.Target ? Good : Bad, Muted);
+            if (plan.End.P >= r.Goal && plan.End.Q < r.Target)
+            {
+                if (plan.End.Q < requiredQuality) ImGui.TextColored(Bad, "Below the recipe minimum.");
+                else if (plan.Moves.Length == 1) ImGui.TextColored(Colours[Tone.Streak], "Finishing below the quality target.");
+                else ImGui.TextDisabled("Below target. Completion takes priority.");
+            }
             if (s.Combo != Move.None)
             {
                 bool keep = s.Combo == Move.Touch ? next is Move.Standard or Move.Refined : next == Move.Advanced;

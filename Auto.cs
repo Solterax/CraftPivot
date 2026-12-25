@@ -109,7 +109,7 @@ public sealed unsafe partial class Plugin
             if (x.S.Miracles < 1 || x.S.MiracleActive) return;
         }
         else if (!Solver.Advance(x.R, x.S, Solver.Skills[(int)move - 1], out var n) ||
-                n.P >= x.R.Goal && n.Q < requiredQuality)
+                !Completion.Allowed(x.R, n, requiredQuality))
         {
             auto.Stop("Auto stopped. Invalid move or insufficient required quality.");
             return;
@@ -117,8 +117,24 @@ public sealed unsafe partial class Plugin
         var id = FindAction(player.ClassJob.RowId, move);
         if (id == 0) { auto.Stop("Auto stopped. Unknown action."); return; }
         var type = id >= 100000 ? ActionType.CraftAction : ActionType.Action;
-        if (conditions[Dalamud.Game.ClientState.Conditions.ConditionFlag.ExecutingCraftingAction] ||
-            am->GetActionStatus(type, id) != 0 || Read() != snapshot || !auto.Running) return;
+        if (conditions[Dalamud.Game.ClientState.Conditions.ConditionFlag.ExecutingCraftingAction]) return;
+        if (am->GetActionStatus(type, id) != 0)
+        {
+            // A manual click must only attempt the displayed move. In Auto, allow transient
+            // status updates to settle before looking for a game-ready finishing move.
+            if (!auto.Continuous || now - changed < 1500) return;
+            bool Usable(Move candidate)
+            {
+                uint action = FindAction(player.ClassJob.RowId, candidate);
+                return action >= 100000 && am->GetActionStatus(ActionType.CraftAction, action) == 0;
+            }
+            var fallback = Completion.Immediate(x.R, x.S, requiredQuality, Usable);
+            if (fallback == null) return;
+            move = fallback.Moves[0];
+            id = FindAction(player.ClassJob.RowId, move);
+            type = ActionType.CraftAction;
+        }
+        if (Read() != snapshot || !auto.Running || am->GetActionStatus(type, id) != 0) return;
         if (move == Move.Miracle && mission.Miracle == 0 || move == Move.Steady && mission.Steady == 0) return;
         auto.Sent(move, now, x.S.Special.Stock);
         if (!am->UseAction(type, id)) auto.Stop("Auto stopped. Game rejected the action.");

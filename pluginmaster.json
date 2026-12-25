@@ -3,7 +3,7 @@
     "Author": "Solterax",
     "Name": "Craft Pivot",
     "InternalName": "CraftPivot",
-    "AssemblyVersion": "0.5.0.0",
+    "AssemblyVersion": "0.5.1.0",
     "Description": "Open a normal or Cosmic recipe to preview it. Use next step executes one suggestion during synthesis. Compares touch combos with condition opportunities and lets you cap each Stellar action per craft. Use /craftpivot for settings and Appearance, /craftpivot stats for conditions and activity, or /craftpivot perf for performance. Specialist delineation spending is opt-in. Experimental estimates. Start Auto for one craft or follow suggestions manually. Use /craftpivot stop to stop.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/Solterax/CraftPivot",
@@ -19,9 +19,9 @@
     "LoadPriority": 0,
     "Punchline": "Recalculate crafting rotations after every step, including Cosmic Exploration.",
     "AcceptsFeedback": true,
-    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.5.0/CraftPivot-plugin.zip",
-    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.5.0/CraftPivot-plugin.zip",
-    "LastUpdate": "1798184416",
-    "Changelog": "Open a recipe in either crafting log to preview it. Craft Pivot stays visible during synthesis. Use next step executes one suggestion with Auto off. Cosmic controls only appear for charged duty actions in an active mission. Tested offline only."
+    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.5.1/CraftPivot-plugin.zip",
+    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.5.1/CraftPivot-plugin.zip",
+    "LastUpdate": "1798184921",
+    "Changelog": "Finish below the preferred quality target when necessary. Adds a progress-focused fallback and alternate ready finishing actions for Auto. Mandatory recipe quality still applies. Tested offline only."
   }
 ]
