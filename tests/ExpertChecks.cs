@@ -79,8 +79,11 @@ static class ExpertChecks
             throw new Exception("Hard expert recipe missed Reflect opener");
         if (Expert.PlanStep(hard, last with { Q = 31500 }, 31500, odds, odds, [Basic], 0, transitions: transitions)?.Moves is not [Basic])
             throw new Exception("Risk displaced a passing finish");
+        var repairRoll = (double[])odds.Clone();
+        repairRoll[(int)Condition.Normal] = .85;
+        repairRoll[(int)Condition.Pliant] = .15;
         Plan? Aqueduct(State state, uint id = 38252, bool enabled = true, int cp = 791, int target = 31520) =>
-            Expert.PlanStep(hard with { MaxCp = cp, Target = target }, state, 31500, odds, odds, null, 0,
+            Expert.PlanStep(hard with { MaxCp = cp, Target = target }, state, 31500, odds, repairRoll, null, 0,
                 tuning: ExpertRisk.Classic, recipeId: id, specialistEnabled: enabled);
         var stacked = center with { IQ = 10, P = 11249 };
         if (Aqueduct(stacked) is not { Moves: [Hasty], Recheck: true } ||
@@ -98,6 +101,10 @@ static class ExpertChecks
             throw new Exception("Aqueduct setup lost its CP or durability priorities");
 
         var strained = setup with { D = 10, Cp = 210, CanFree = false, Special = new(1, true, false, false) };
+        var noDiscount = Expert.PlanStep(hard, strained, 31500, odds, odds, null, 0,
+            tuning: ExpertRisk.Classic, recipeId: 38252, specialistEnabled: true);
+        if (noDiscount?.Moves is not [FullMend])
+            throw new Exception("Do not spend a delineation rerolling for an unavailable repair discount");
         if (Aqueduct(strained) is not { Moves: [CarefulObservation], Recheck: true, End.Special.Stock: 0 } ||
             Aqueduct(strained with { Special = default })?.Moves is not [FullMend] ||
             Aqueduct(strained with { Cp = 700 })?.Moves is not [FullMend] ||

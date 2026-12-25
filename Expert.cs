@@ -37,12 +37,26 @@ static class Expert
         if (s.Step <= 1 || s.Cp < reserve || s.Q >= r.Target - 27 * r.BaseQ || s.Step >= 80 ||
             s.Steady > 0 || s.Charges > 0 || s.MiracleActive || s.Heart) return None;
 
+        // Below the cost of a Prudent Touch, waiting for a repair discount
+        // cannot help on sets such as Oizys Essentials. Keep an active
+        // Manipulation ticking, and let the finishing search keep known wins.
+        // Robust and Good Omen force a useful next step even when Pliant is impossible.
+        bool usefulWait = odds[(int)Pliant] > 0 || s.Condition is Robust or GoodOmen;
+        if (!usefulWait && s.D <= 5 && s.Manip == 0 && !s.Free && s.Waste == 0 &&
+            s.Condition is not (Good or Excellent or Pliant or Sturdy) &&
+            r.Durability - s.D >= 20)
+        {
+            var repair = r.Durability - s.D <= 35 || r.Level < Solver.Skills[(int)FullMend - 1].Level
+                ? Mend : FullMend;
+            if (Solver.Advance(r, s, Solver.Skills[(int)repair - 1], out _)) return repair;
+        }
+
         double best = double.NegativeInfinity;
         Move pick = None;
         foreach (var m in Setup)
         {
             token.ThrowIfCancellationRequested();
-            if (m == Observe && waits >= 4) continue;
+            if (m == Observe && (waits >= 4 || !usefulWait && s.D <= 10 && s.Manip == 0 && !s.Free)) continue;
             var skill = Solver.Skills[(int)m - 1];
             if (s.MM == 1 && skill.Progress == 0) continue;
             if (!Solver.Advance(r, s, skill, out var n) || n.P >= r.Goal) continue;
@@ -199,6 +213,7 @@ static class Expert
             int budget = (minimum - s.Q) / 45 + (r.Goal - s.P) / 100 - 30;
             if (s.Q < minimum - 23 * r.BaseQ && !s.Heart && s.GS == 0 && s.Step < 84 &&
                 s.Condition is not (Good or Excellent or Pliant) && s.D <= 15 && s.Manip == 0 && !s.Free &&
+                (rerollOdds[(int)Pliant] > 0 || s.Condition is Robust or GoodOmen) &&
                 pick is FullMend or None && s.Cp < budget && ExpertRisk.Activate(s, CarefulObservation, out var roll))
                 return new([CarefulObservation], roll, Recheck: true);
             if (pick == None) pick = AqueductRecovery(r, s, minimum);
@@ -278,7 +293,7 @@ static class Expert
             if (buff != null && buff.End.Q >= plan.End.Q) return buff;
         }
         bool window = plan.Moves[0] == Blessing && s.GS >= 2 && s.Inn >= 2;
-        bool spare = s.Condition != Pliant && s.Cp <= 180 && s.Inn == 0 && s.GS == 0 &&
+        bool spare = (odds[(int)Pliant] > 0 || s.Condition is Robust or GoodOmen) && s.Condition != Pliant && s.Cp <= 180 && s.Inn == 0 && s.GS == 0 &&
             s.Manip == 0 && s.Waste == 0 && s.Ven == 0 && plan.End.Cp >= 7;
         if (waits < 4 && (window || spare))
         {

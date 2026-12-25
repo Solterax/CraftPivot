@@ -127,7 +127,14 @@ sealed class ConditionBook(List<RecipeHistory> history)
             for (int f = 0; f < 11; f++)
             {
                 if (from >= 0 ? f != from : ForcedNext(row, mode, f) >= 0) continue;
-                for (int i = 0; i < 11; i++) dest[i] += matrix[11 * f + i];
+                for (int i = 0; i < 11; i++)
+                {
+                    // A stale buff transition must not introduce Pliant into an
+                    // expert set that excludes it. Miracle has its own distribution.
+                    if (i == (int)Condition.Pliant && row.Expert && mode is 0 or 3 &&
+                        (row.Flags & (1 << i)) == 0) continue;
+                    dest[i] += matrix[11 * f + i];
+                }
             }
         }
         int count = own.Sum(), external = others.Sum();

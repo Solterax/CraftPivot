@@ -97,7 +97,7 @@ readonly struct ExpertRisk(int minimum)
     internal const int Classic = -1;
     private enum Strategy { Progress, Stacks, Durability, Conditions, SaveSpecialist, Classic }
 
-    private static Move Propose(RecipeStats r, State s, Strategy policy, int waits)
+    private static Move Propose(RecipeStats r, State s, Strategy policy, int waits, bool canDiscount)
     {
         if (s.Cp < 115 || s.GS != 0 || s.Q >= r.Target - 22 * r.BaseQ) return None;
         bool sturdy = s.Condition is Sturdy or Robust;
@@ -121,7 +121,7 @@ readonly struct ExpertRisk(int minimum)
                 break;
             case Strategy.Durability:
                 if (s.Condition == Primed && s.D <= 35 && s.Manip == 0 && s.Cp > 190) return Manipulation;
-                if (s.D <= 15 && s.Manip == 0 && s.Condition == Normal && waits < 3 && s.Cp > 145) return Observe;
+                if (canDiscount && s.D <= 15 && s.Manip == 0 && s.Condition == Normal && waits < 3 && s.Cp > 145) return Observe;
                 if (s.D <= 20 && s.IQ == 10 && s.Inn > 0) return Finesse;
                 if (s.D <= 20 && s.Waste == 0 && s.D > 5 && !good && s.Inn > 0) return Prudent;
                 break;
@@ -160,7 +160,7 @@ readonly struct ExpertRisk(int minimum)
 
     // This policy is only used inside a sample. The live solver compares
     // alternatives again after every action, including same-step buffs.
-    private Move Follow(RecipeStats r, State s, int waits, Strategy policy, double[] chances)
+    private Move Follow(RecipeStats r, State s, int waits, Strategy policy, double[] chances, bool canDiscount)
     {
         var (finish, reserve) = FinishCost(r, s);
         bool good = s.Condition is Good or Excellent;
@@ -207,14 +207,14 @@ readonly struct ExpertRisk(int minimum)
                 if (s.GS == 0 && s.IQ == 10 && cp >= 56 + buffCost && s.D <= cost + 10 && !s.CanFree) return Finesse;
             }
         }
-        var proposal = policy == Strategy.Classic ? None : Propose(r, s, policy, waits);
+        var proposal = policy == Strategy.Classic ? None : Propose(r, s, policy, waits, canDiscount);
         if (proposal != None) return proposal;
         var forced = Rules(r, s);
         if (forced != None) return forced;
         if (!canTouch)
         {
             if (good && s.Cp <= r.MaxCp - 20) return Tricks;
-            if (s.Manip > 0 || waits < 4 && s.Cp >= 135) return Observe;
+            if (s.Manip > 0 || canDiscount && waits < 4 && s.Cp >= 135) return Observe;
             if (s.CanFree) return Perfection;
             if (s.Cp >= 112) return FullMend;
             if (s.Cp >= 88) return Mend;
@@ -244,7 +244,7 @@ readonly struct ExpertRisk(int minimum)
         int count = 0, step = 0, changes = 0;
         while (step < 60 && count < 68)
         {
-            var action = count == 0 ? first : Follow(r, s, waits, policy, rerolls[(int)s.Condition]);
+            var action = count == 0 ? first : Follow(r, s, waits, policy, rerolls[(int)s.Condition], odds[(int)Normal][(int)Pliant] > 0);
             if (action == None) break;
             count++;
             if (Specialist.CostsItem(action))
@@ -368,7 +368,7 @@ readonly struct ExpertRisk(int minimum)
         pool[0] = new(anchor);
         int size = 1;
         Span<Move> proposals = stackalloc Move[5];
-        for (int i = 0; i < proposals.Length; i++) proposals[i] = expanded ? Propose(r, s, (Strategy)i, waits) : None;
+        for (int i = 0; i < proposals.Length; i++) proposals[i] = expanded ? Propose(r, s, (Strategy)i, waits, odds[(int)Normal][(int)Pliant] > 0) : None;
         foreach (var skill in Solver.Skills)
         {
             var m = skill.Id;
