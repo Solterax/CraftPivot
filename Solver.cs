@@ -1,0 +1,241 @@
+namespace CraftPivot;
+
+enum Condition { Normal, Good, Excellent, Poor, Centered, Sturdy, Pliant, Malleable, Primed, GoodOmen, Robust }
+enum Move { None, Basic, Careful, Groundwork, PrudentSynth, Intensive, Muscle, Rapid, Reflect, Touch, Standard, Advanced, Refined, Precise, Prep, Prudent, Finesse, Blessing, Delicate, Hasty, Daring, Innovation, Strides, Veneration, Mend, FullMend, Manipulation, Waste, WasteII, Observe, Perfection, Steady, Miracle, Tricks, Eye }
+readonly record struct Skill(Move Id, string Name, int Level, int Cp, int Dur = 0, int Progress = 0, int Quality = 0);
+readonly record struct RecipeStats(int Level, int BaseP, int BaseQ, int Goal, int Target, int Durability, int MaxCp, bool EnhancedGood, bool Manip, bool Eye = false);
+record struct State(int Step, int P, int Q, int D, int Cp, Condition Condition = Condition.Normal,
+    int IQ = 0, Move Combo = Move.None, int Inn = 0, int GS = 0, int Ven = 0, int MM = 0,
+    int Waste = 0, int Manip = 0, int Appraisal = 0, bool Free = false, bool CanFree = false,
+    int Steady = 0, int Charges = 0, bool Expedience = false, bool Heart = false, int Miracles = 0, bool MiracleActive = false);
+record Plan(Move[] Moves, State End, string? Alternative = null);
+
+static class Solver
+{
+    internal static readonly Skill[] Skills = [
+        new(Move.Basic,"Basic Synthesis",1,0,10,120), new(Move.Careful,"Careful Synthesis",62,7,10,180),
+        new(Move.Groundwork,"Groundwork",72,18,20,360), new(Move.PrudentSynth,"Prudent Synthesis",88,18,5,180),
+        new(Move.Intensive,"Intensive Synthesis",78,6,10,400), new(Move.Muscle,"Muscle Memory",54,6,10,300),
+        new(Move.Rapid,"Rapid Synthesis",9,0,10,500), new(Move.Reflect,"Reflect",69,6,10,0,300),
+        new(Move.Touch,"Basic Touch",5,18,10,0,100), new(Move.Standard,"Standard Touch",18,32,10,0,125),
+        new(Move.Advanced,"Advanced Touch",68,46,10,0,150), new(Move.Refined,"Refined Touch",92,24,10,0,100),
+        new(Move.Precise,"Precise Touch",53,18,10,0,150), new(Move.Prep,"Preparatory Touch",71,40,20,0,200),
+        new(Move.Prudent,"Prudent Touch",66,25,5,0,100), new(Move.Finesse,"Trained Finesse",90,32,0,0,100),
+        new(Move.Blessing,"Byregot's Blessing",50,24,10,0,100), new(Move.Delicate,"Delicate Synthesis",76,32,10,150,100),
+        new(Move.Hasty,"Hasty Touch",9,0,10,0,100), new(Move.Daring,"Daring Touch",96,0,10,0,150),
+        new(Move.Innovation,"Innovation",26,18), new(Move.Strides,"Great Strides",21,32),
+        new(Move.Veneration,"Veneration",15,18), new(Move.Mend,"Master's Mend",7,88),
+        new(Move.FullMend,"Immaculate Mend",98,112), new(Move.Manipulation,"Manipulation",65,96),
+        new(Move.Waste,"Waste Not",15,56), new(Move.WasteII,"Waste Not II",47,98),
+        new(Move.Observe,"Observe",13,7), new(Move.Perfection,"Trained Perfection",100,0),
+        new(Move.Steady,"Stellar Steady Hand",90,0), new(Move.Miracle,"Material Miracle",90,0),
+        new(Move.Tricks,"Tricks of the Trade",13,0), new(Move.Eye,"Trained Eye",80,250)
+    ];
+    public static string Name(Move m) => Skills[(int)m-1].Name;
+    public static bool Advance(RecipeStats r, State s, Skill a, out State n)
+    {
+        n = s;
+        var m = a.Id;
+        var c = s.Condition;
+        bool good = c is Condition.Good or Condition.Excellent;
+        if (a.Level > r.Level || s.D <= 0 || s.P >= r.Goal || (m switch
+        {
+            Move.Eye => !r.Eye || s.Step!=1 || s.Q>=r.Target,
+            Move.Muscle or Move.Reflect => s.Step != 1,
+            Move.Precise or Move.Intensive or Move.Tricks => !good && !s.Heart,
+            Move.Blessing => s.IQ == 0,
+            Move.Finesse => s.IQ != 10,
+            Move.Prudent or Move.PrudentSynth => s.Waste > 0,
+            Move.Hasty or Move.Rapid => s.Steady == 0,
+            Move.Daring => !s.Expedience || s.Steady == 0,
+            Move.Manipulation => !r.Manip || s.Manip > 1,
+            Move.Perfection => !s.CanFree || s.Free,
+            Move.Steady => s.Steady > 0 || s.Charges == 0,
+            Move.Miracle => true, // Timed, handled by the live policy.
+            Move.Mend or Move.FullMend => s.D >= r.Durability,
+            Move.Waste or Move.WasteII => s.Waste > 1,
+            Move.Innovation => s.Inn > 1 || s.Q >= r.Target,
+            Move.Strides => s.GS > 0 || s.Q >= r.Target,
+            Move.Veneration => s.Ven > 1,
+            _ => false
+        })) return false;
+
+        bool discount = m == Move.Standard && s.Combo == Move.Touch ||
+                        m == Move.Advanced && s.Combo is Move.Standard or Move.Observe;
+        int cp = discount ? 18 : a.Cp;
+        if (c == Condition.Pliant) cp = (cp+1)/2;
+        if (cp > s.Cp) return false;
+        n.Cp = Math.Min(r.MaxCp, s.Cp - cp + (m == Move.Tricks ? 20 : 0));
+        int d = s.Free ? 0 : a.Dur;
+        if (s.Waste > 0) d = (d+1)/2;
+        if (c is Condition.Sturdy or Condition.Robust) d = (d+1)/2;
+        if (a.Dur > 0) n.Free = false;
+        if (m == Move.Perfection) { n.CanFree = false; n.Free = true; }
+        int p = m switch {
+            Move.Basic when r.Level < 31 => 100, Move.Careful when r.Level < 82 => 150,
+            Move.Groundwork => (r.Level < 86 ? 300 : 360) / (s.D < d ? 2 : 1),
+            Move.Delicate when r.Level < 94 => 100, Move.Rapid when r.Level < 63 => 250, _ => a.Progress };
+        int q = m == Move.Blessing ? 100 + s.IQ*20 : a.Quality;
+        if (q > 0 && s.Q >= r.Target && p == 0) return false;
+        int bonus = c == Condition.Primed ? 2 : 0;
+        int Tick(int t) => Math.Max(0,t-1);
+        n.P += (int)((long)r.BaseP*p*(2+(s.Ven>0?1:0)+(s.MM>0?3:0))*(c==Condition.Malleable?3:2)/400);
+        n.Appraisal = Tick(s.Appraisal);
+        if (n.P >= r.Goal && s.Appraisal > 0) { n.P = r.Goal-1; n.Appraisal = 0; }
+        int factor = c switch { Condition.Excellent => 16, Condition.Poor => 2, Condition.Good => r.EnhancedGood ? 7 : 6, _ => 4 };
+        n.Q += (int)((long)r.BaseQ*q*(10+s.IQ)*(2+(s.Inn>0?1:0)+(s.GS>0?2:0))*factor/8000);
+        if (m == Move.Eye) n.Q = r.Target;
+        if (q > 0 && r.Level >= 11)
+        {
+            bool two = m is Move.Precise or Move.Reflect or Move.Prep || m == Move.Refined && s.Combo == Move.Touch;
+            n.IQ = m == Move.Blessing ? 0 : Math.Min(10,s.IQ+(two?2:1));
+        }
+        n.D -= d;
+        if (n.D <= 0 && n.P < r.Goal) return false;
+        if (m == Move.Mend) n.D += 30;
+        if (m == Move.FullMend) n.D = r.Durability;
+        if (s.Manip > 0 && m != Move.Manipulation && n.P < r.Goal) n.D += 5;
+        n.D = Math.Min(n.D,r.Durability);
+        n.Inn = m == Move.Innovation ? 4+bonus : Tick(s.Inn);
+        n.GS = m == Move.Strides ? 3+bonus : q > 0 ? 0 : Tick(s.GS);
+        n.MM = m == Move.Muscle ? 5+bonus : p > 0 ? 0 : Tick(s.MM);
+        n.Ven = m == Move.Veneration ? 4+bonus : Tick(s.Ven);
+        n.Waste = m == Move.Waste ? 4+bonus : m == Move.WasteII ? 8+bonus : Tick(s.Waste);
+        n.Manip = m == Move.Manipulation ? 8+bonus : Tick(s.Manip);
+        n.Steady = m == Move.Steady ? 3 : Tick(s.Steady);
+        if (m == Move.Steady) n.Charges--;
+        n.Expedience = m == Move.Hasty && r.Level >= 96;
+        if (!good && m is Move.Precise or Move.Intensive or Move.Tricks) n.Heart = false;
+        n.Combo = m is Move.Touch or Move.Observe or Move.Standard ? m : Move.None;
+        n.Condition = c switch { Condition.GoodOmen => Condition.Good, Condition.Excellent => Condition.Poor,
+            Condition.Robust => Condition.Sturdy, _ => Condition.Normal };
+        n.Step++;
+        return true;
+    }
+
+    // Keep progress bands separate so quality-heavy branches cannot crowd out finishing routes.
+    private sealed record Node(State S, Node? Parent, Move Action, double Score);
+    private static double Rank(RecipeStats r, State s)
+    {
+        double resources = s.Cp/24.0 + s.D/10.0 + s.Manip*.46 + s.Waste*.32 + (s.Free?1.7:0)
+            + s.Steady*.85 + s.Ven*.25 + (s.MM>0?3:0);
+        double quality = Math.Min(s.Q,r.Target)/(double)r.BaseQ;
+        double potential = s.IQ*.55 + s.Inn*.62 + (s.GS>0?3.5:0) + (s.Combo != Move.None?.45:0);
+        return resources*1.45 + Math.Min(r.Target/(double)r.BaseQ, quality+potential)
+            + Math.Min(r.Goal,s.P)/(double)r.BaseP*.68;
+    }
+
+    public static Plan? Solve(RecipeStats r, State start, CancellationToken token = default, Move[]? previous = null)
+    {
+        // Compare charge budgets in order. A free finish that hits target wins immediately.
+        Plan? best = Replay(r,start,previous);
+        for (int cap=0;cap<=start.Charges;cap++)
+        {
+            var candidate=Search(r,start with {Charges=cap},token);
+            if(candidate==null) continue;
+            var end=candidate.End with {Charges=candidate.End.Charges+start.Charges-cap};
+            if(best==null || Value(r,end,candidate.Moves.Length)>Value(r,best.End,best.Moves.Length))
+                best=candidate with {End=end};
+            if(end.Q>=r.Target) break;
+        }
+        if(best==null) return null;
+        // A timed random condition cannot be represented by a fixed sequence.
+        if (start.Miracles>0 && !start.MiracleActive && start.Step>1 && start.Condition==Condition.Normal &&
+            start.Combo==Move.None && start.GS==0 && start.MM==0 && best.Moves.Length>=5 && best.End.Q<r.Target)
+            return new([Move.Miracle],start);
+        if(start.Condition==Condition.Centered && start.Steady==0 && best.End.Q<r.Target && start.D>10)
+            best=best with { Alternative=CenteredOption(r,start,best,token) };
+        return best;
+    }
+
+    // Only show a gamble as a separate option when even the miss has a finishing route.
+    private static string? CenteredOption(RecipeStats r,State s,Plan safe,CancellationToken token)
+    {
+        double high=safe.End.Q;
+        string? hint=null;
+        foreach(var m in new[]{ Move.Hasty,Move.Daring,Move.Rapid })
+        {
+            if(!Advance(r,s with {Steady=1},Skills[(int)m-1],out var hit)) continue;
+            var miss=hit with {P=s.P,Q=s.Q,IQ=s.IQ,Expedience=false,Appraisal=Math.Max(0,s.Appraisal-1)};
+            if(hit.P>=r.Goal) continue;
+            var success=Search(r,hit,token);
+            var failure=Search(r,miss,token);
+            if(success==null || failure==null) continue;
+            int chance=m==Move.Rapid?75:85;
+            double expected=(chance*Math.Min(r.Target,success.End.Q)+(100-chance)*Math.Min(r.Target,failure.End.Q))/100.0;
+            if(expected<=high) continue;
+            high=expected;
+            hint=$"Optional {Name(m)} ({chance}%)   Hit {Math.Min(r.Target,success.End.Q)} / Miss {Math.Min(r.Target,failure.End.Q)}";
+        }
+        return hint;
+    }
+
+    private static Plan? Replay(RecipeStats r,State s,Move[]? moves)
+    {
+        if(moves==null) return null;
+        for(int i=0;i<moves.Length;i++)
+        {
+            if(!Advance(r,s,Skills[(int)moves[i]-1],out var n)) return null;
+            if(n.P>=r.Goal) return new(moves[..(i+1)],n);
+            s=n;
+        }
+        return null;
+    }
+
+    private static double Value(RecipeStats r,State s,int depth) =>
+        Math.Min(s.Q,r.Target)*1000000.0 + s.Charges*10000 - depth*100 + s.Cp*.05 + s.D*.1;
+
+    private static Plan? Search(RecipeStats r,State start,CancellationToken token)
+    {
+        List<Node> frontier = [new(start,null,Move.None,0)];
+        var bands = Enumerable.Range(0,30).Select(_ => new PriorityQueue<Node,double>()).ToArray();
+        var seen = new HashSet<State>();
+        Node? best = null;
+        for (int depth=1; depth<=55 && frontier.Count>0; depth++)
+        {
+            token.ThrowIfCancellationRequested();
+            seen.Clear();
+            foreach (var parent in frontier)
+            foreach (var a in Skills)
+            {
+                if (!Advance(r,parent.S,a,out var s)) continue;
+                if (s.P >= r.Goal)
+                {
+                    double score = Value(r,s,depth);
+                    if (best == null || score > best.Score) best = new(s,parent,a.Id,score);
+                    continue;
+                }
+                var band = bands[10*s.P/r.Goal + (s.IQ==0 && s.Q>start.Q ? 10 : s.GS>0 ? 20 : 0)];
+                var rank = Rank(r,s);
+                if (band.Count >= 24 && band.Peek().Score >= rank || !seen.Add(s)) continue;
+                if (band.Count >= 24) band.Dequeue();
+                band.Enqueue(new(s,parent,a.Id,rank),rank);
+            }
+            if (best != null && best.S.Q >= r.Target ) break;
+            frontier.Clear();
+            foreach (var band in bands)
+                while (band.TryDequeue(out var node,out _)) frontier.Add(node);
+        }
+        if (best == null) return null;
+        var path = new List<Move>();
+        for (var node=best; node.Parent!=null; node=node.Parent) path.Add(node.Action);
+        path.Reverse();
+        return new(path.ToArray(),best.S);
+    }
+}
+
+sealed class Budget
+{
+    private int? previous;
+    public int Used { get; private set; }
+    public void Reset() { previous=null; Used=0; }
+    public int Available(int count,int limit)
+    {
+        Used+=Math.Max(0,(previous??count)-count);
+        previous=count;
+        return Math.Min(count,Math.Max(0,limit-Used));
+    }
+}
+
+
+

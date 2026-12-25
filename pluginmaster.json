@@ -1,0 +1,27 @@
+[
+  {
+    "Author": "Solterax",
+    "Name": "Craft Pivot",
+    "InternalName": "CraftPivot",
+    "AssemblyVersion": "0.1.0.0",
+    "Description": "Live next-action advice and a projected rotation. Compares touch combos with condition opportunities and lets you cap each Stellar action per craft. Use /craftpivot for settings. Experimental estimates, manual execution.",
+    "ApplicableVersion": "any",
+    "RepoUrl": "https://github.com/Solterax/CraftPivot",
+    "Tags": [
+      "crafting",
+      "solver",
+      "cosmic"
+    ],
+    "DalamudApiLevel": 15,
+    "LoadRequiredState": 0,
+    "LoadSync": false,
+    "CanUnloadAsync": false,
+    "LoadPriority": 0,
+    "Punchline": "Recalculate crafting rotations after every step, including Cosmic Exploration.",
+    "AcceptsFeedback": true,
+    "Changelog": "Initial experimental release with live rotation planning and separate Stellar action budgets.",
+    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.1.0/CraftPivot-plugin.zip",
+    "LastUpdate": "1798182051",
+    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.1.0/CraftPivot-plugin.zip"
+  }
+]
