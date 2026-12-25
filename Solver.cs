@@ -7,7 +7,7 @@ readonly record struct RecipeStats(int Level, int BaseP, int BaseQ, int Goal, in
 record struct State(int Step, int P, int Q, int D, int Cp, Condition Condition = Condition.Normal,
     int IQ = 0, Move Combo = Move.None, int Inn = 0, int GS = 0, int Ven = 0, int MM = 0,
     int Waste = 0, int Manip = 0, int Appraisal = 0, bool Free = false, bool CanFree = false,
-    int Steady = 0, int Charges = 0, bool Expedience = false, bool Heart = false, int Miracles = 0, bool MiracleActive = false, Specialist Special = default);
+    int Steady = 0, int Charges = 0, bool Expedience = false, bool Heart = false, int Miracles = 0, bool MiracleActive = false, Specialist Special = default, bool DutyUsed = false);
 record Plan(Move[] Moves, State End, string? Alternative = null, bool FromRaphael = false, bool ProgressReserve = false, bool Recheck = false);
 
 static class Solver
@@ -111,7 +111,7 @@ static class Solver
         n.Waste = m == Move.Waste ? 4 + bonus : m == Move.WasteII ? 8 + bonus : Tick(s.Waste);
         n.Manip = m == Move.Manipulation ? 8 + bonus : Tick(s.Manip);
         n.Steady = m == Move.Steady ? 3 : Tick(s.Steady);
-        if (m == Move.Steady) n.Charges--;
+        if (m == Move.Steady) { n.Charges--; n.DutyUsed = true; }
         n.Expedience = m == Move.Hasty && r.Level >= 96;
         if (!good && m is Move.Precise or Move.Intensive or Move.Tricks) n.Heart = false;
         n.Combo = m is Move.Touch or Move.Observe or Move.Standard ? m : Move.None;

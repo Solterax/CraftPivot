@@ -31,13 +31,23 @@ public sealed unsafe partial class Plugin
             (int)entry->Quality, entry->Durability, cosmic);
     }
 
-    private static MissionActions? ReadMission()
+    private MissionActions? ReadMission()
     {
         var wks = WKSManager.Instance();
         if (wks == null || !wks->IsLoaded || wks->State.CurrentMission.MissionUnitRowId == 0) return default;
         var duty = DutyActionManager.GetInstanceIfReady();
         if (duty == null) return default;
-        return MissionActions.From(wks->State.CurrentMission.MissionUnitRowId,
+        ushort unit = wks->State.CurrentMission.MissionUnitRowId;
+        var actions = MissionActions.From(unit,
             duty->ActionId[0], duty->CurCharges[0], duty->ActionId[1], duty->CurCharges[1]);
+        if (actions == default || !data.GetExcelSheet<WKSMissionUnit>().TryGetRow(unit, out var row) ||
+            row.WKSMissionRecipe.RowId == 0 ||
+            !data.GetExcelSheet<WKSMissionRecipe>().TryGetRow(row.WKSMissionRecipe.RowId, out var recipes)) return actions;
+        // The last populated slot is the mission product. Earlier recipes supply its ingredients.
+        // Match the recipe itself so retries and reopening the log never release a reserved charge.
+        uint? main = null;
+        foreach (var recipe in recipes.Recipe)
+            if (recipe.RowId != 0) main = recipe.RowId;
+        return actions with { MainRecipe = main };
     }
 }

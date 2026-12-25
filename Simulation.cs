@@ -97,6 +97,7 @@ internal static class Simulation
             {
                 if (s.Miracles < 1 || s.MiracleActive) return End(TrialOutcome.Blocked);
                 s.Miracles--;
+                s.DutyUsed = true;
                 s.Combo = None;
                 s.MiracleActive = true;
                 s.Condition = Draw(input.Rates[2][c], extra);

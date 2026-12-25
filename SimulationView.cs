@@ -51,10 +51,11 @@ public sealed unsafe partial class Plugin
         bool specialist = config.Delineations && r.Level >= 55 && soul != null && soul->ItemId != 0;
         int stock = specialist ? Math.Min(5, inv->GetInventoryItemCount(28724)) : 0;
         var duty = preview.Cosmic && r.Level >= 90 ? mission : default;
+        var available = duty.Usable(input.Id, config.Miracle, config.Steady);
         return new(input, target, minimum, flags, rates,
             config.PreferRaphael && macro?.Input == input ? macro : null,
             config.ExperimentalExpertSearch, specialist, stock,
-            Math.Clamp(config.Miracle, 0, duty.Miracle), Math.Clamp(config.Steady, 0, duty.Steady),
+            available.Miracles, available.Steady,
             config.TimingMode, config.IntervalMs, simulationCount, Random.Shared.Next(int.MaxValue - Simulation.MaxCount));
     }
 

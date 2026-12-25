@@ -312,7 +312,13 @@ public sealed partial class Plugin
     {
         if (mission.Miracle <= 0 && mission.Steady <= 0) return;
         ImGui.Separator();
-        Pair("Duty actions", "Uses per craft   ·   0 disables", Gold, Muted);
+        uint current = context.Live ? (uint)recipeId : context.Selection?.Id ?? 0;
+        bool reserve = mission.Reserves(current);
+        string status = mission.MainRecipe == null || current == 0 ? "Waiting for mission recipe" :
+            reserve ? "1 of each saved for main craft" : "Uses per craft   ·   0 disables";
+        Pair("Duty actions", status, Gold, reserve ? Gold : Muted);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("On precrafts, the final charge of each duty action is saved for the main recipe.\nThe limits below apply to every craft. Set 0 to disable an action.");
         bool edit = false;
         void Limit(string name, int charges, ref int limit)
         {
@@ -320,7 +326,9 @@ public sealed partial class Plugin
             ImGui.SetNextItemWidth(Math.Clamp(Width - Unit * 14, Unit * 5, Unit * 10));
             edit |= ImGui.SliderInt(name, ref limit, 0, 5, "%d", ImGuiSliderFlags.AlwaysClamp);
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip($"{charges} mission charges left. Set the maximum per craft.\nChanging the limit stops Auto and recalculates the next step.");
+                ImGui.SetTooltip($"{charges} mission charges left. Set the maximum per craft. 0 disables.\n" +
+                    (reserve ? "One charge is reserved for the main recipe.\n" : "") +
+                    "Changing the limit stops Auto and recalculates the next step.");
         }
         Limit("Material Miracle", mission.Miracle, ref config.Miracle);
         Limit("Stellar Steady Hand", mission.Steady, ref config.Steady);

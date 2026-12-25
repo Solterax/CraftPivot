@@ -118,6 +118,7 @@ static class Expert
         if (s.Waste > 0) cost = (cost + 1) / 2;
         bool canTouch = s.D > cost;
         bool boosted = s.Inn > 0;
+        bool shortBar = ExpertRisk.LimitedDurability(r, s);
         bool seekPliant = waits < 4 && odds[(int)Pliant] >= .10 && s.Cp > 155;
 
         // Set up three reliable Rapids with Veneration. If progress is close,
@@ -131,6 +132,16 @@ static class Expert
         if (s.Charges > 0 && s.Steady == 0 && left > 10 * r.BaseP && s.D >= 35)
             return s.Ven == 0 ? Veneration : Steady;
 
+        // On a short bar, Primed Manipulation can restore more than a full repair.
+        // Leave Centered and Sturdy for progress if a miss is still affordable.
+        if (shortBar && s.D < 5 && s.Manip == 0 && !s.Free && s.Cp >= 88 && c != Good) return Mend;
+        if (shortBar && r.Manip && s.Cp >= 185)
+        {
+            if (c == Primed && s.Manip == 1 && s.D <= 20 && s.Cp >= 190) return Manipulation;
+            if (s.Manip == 0 && s.D <= 25 && c is not (Good or Excellent) &&
+                (c == Primed || c == Normal && s.Cp >= 215 && !s.Free || s.D <= 10 || s.D <= 15 && !sturdy && c != Centered)) return Manipulation;
+        }
+
         if (c == Pliant)
         {
             int room = r.Durability - s.D - (s.Manip > 0 ? 5 : 0);
@@ -141,19 +152,21 @@ static class Expert
         }
 
         if (c is Good or Excellent)
-            return canTouch && (boosted && s.IQ >= 8 || c == Excellent || s.Cp > r.MaxCp - 20) ? Precise : Tricks;
+            return canTouch && ((shortBar ? boosted || s.IQ <= 6 : boosted && s.IQ >= 8) || c == Excellent || s.Cp > r.MaxCp - 20) ? Precise : Tricks;
 
         if (!canTouch)
         {
             if (s.Manip > 0)
             {
+                if (shortBar && !boosted && !progress) return Innovation;
+                if (shortBar && boosted && s.CanFree) return Perfection;
                 if (waits < 4) return Observe;
                 if (!boosted && s.D + 5 > cost) return Innovation;
                 if (s.IQ == 10 && boosted && s.Cp >= 195) return Finesse;
             }
             if (s.CanFree && boosted && s.D >= 5) return Perfection;
             if (seekPliant) return Observe;
-            if (s.Cp >= 200 && s.D <= 15) return FullMend;
+            if (s.Cp >= 200 && s.D <= 15) return shortBar ? Mend : FullMend;
             return None;
         }
 
@@ -161,6 +174,8 @@ static class Expert
             (c is Primed or Pliant || s.Step == 2 || left > 12 * r.BaseP && c == Normal))
             return Veneration;
         if (s.Free) return boosted ? Prep : Innovation;
+        if (shortBar && progress && (c == Centered || sturdy || c == Malleable)) return Rapid;
+        if (shortBar && !progress && !boosted && !s.Expedience) return Innovation;
         if (urgent && (c == Centered || sturdy || c == Malleable || !boosted)) return Rapid;
         if (progress && left > 10 * r.BaseP && s.Ven == 0 && !boosted && !sturdy && c != Centered && c != Malleable)
             return Veneration;
@@ -175,7 +190,8 @@ static class Expert
         if (s.D <= 15 && s.Manip == 0 && seekPliant && !s.CanFree) return Observe;
         if (!boosted) return Innovation;
         if (s.CanFree && s.D <= 20 && s.Manip == 0 && s.Inn >= 2) return Perfection;
-        if (s.D >= 20) return Hasty;
+        if (shortBar && s.Combo == Observe && s.Cp >= 200) return Advanced;
+        if (s.D >= (shortBar ? 15 : 20)) return Hasty;
         if (s.Combo is Standard or Observe) return Advanced;
         if (s.D <= 15 && s.Manip == 0) return s.IQ == 10 ? Finesse : Prudent;
         if (s.Combo == Touch) return s.IQ <= 8 ? Refined : Standard;
@@ -205,7 +221,7 @@ static class Expert
         double[][]? rerolls = null, int tuning = 0)
     {
         token.ThrowIfCancellationRequested();
-        bool demanding = !resin && ExpertRisk.Demanding(r, minimum);
+        bool demanding = !resin && ExpertRisk.Demanding(r, minimum, s);
         if (demanding)
         {
             if (s.Q >= minimum && Completion.Immediate(r, s, minimum) is { } finish) return finish;

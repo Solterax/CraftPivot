@@ -267,18 +267,22 @@ readonly struct ExpertRisk(int minimum)
         return new(pass, pass && s.Q >= r.Target, start.Special.Stock - s.Special.Stock, count, Math.Min(minimum, s.Q));
     }
 
-    internal static bool Demanding(RecipeStats r, int required) =>
-        required > 0 && required >= 70 * r.BaseQ && required >= .9 * r.Target && r.Goal >= 20 * r.BaseP &&
+    internal static bool Demanding(RecipeStats r, int required, State s = default) =>
+        required > 0 && required >= (LimitedDurability(r, s) ? 60 : 66) * r.BaseQ && required >= .9 * r.Target && r.Goal >= 20 * r.BaseP &&
         r.Level >= 98 && r.BaseP > 0 && r.BaseQ > 0;
+
+    // A short durability bar makes repeated repairs expensive when no duty aid is usable.
+    internal static bool LimitedDurability(RecipeStats r, State s) =>
+        r.Durability <= 35 && !s.DutyUsed && s.Charges == 0 && s.Steady == 0 && s.Miracles == 0 && !s.MiracleActive;
 
     // The rollout model has no timed duty actions. Use it after the last effect ends.
     internal static bool Eligible(RecipeStats r, State s, int required) =>
-        Demanding(r, required) && s.Charges == 0 && s.Steady == 0 && s.Miracles == 0 && !s.MiracleActive && !s.Heart;
+        Demanding(r, required, s) && s.Charges == 0 && s.Steady == 0 && s.Miracles == 0 && !s.MiracleActive && !s.Heart;
 
     internal bool Allowed(RecipeStats r, State s, Move m)
     {
         // Timed setup actions are rechecked individually rather than rolled out.
-        if (!Demanding(r, minimum) || s.Heart || s.Steady > 0 || s.Q >= minimum) return false;
+        if (!Demanding(r, minimum, s) || s.Heart || s.Steady > 0 || s.Q >= minimum) return false;
         if (m == FinalAppraisal)
             return s.Appraisal == 0 && Apply(r, s, Rapid, 0, out _, out var needed) && needed;
         return Risk(m) && Apply(r, s, m, 0, out var hit, out var requiresBuff) && !requiresBuff &&

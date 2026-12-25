@@ -223,8 +223,11 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         bool Lit(int i) => actions[i] != 0 && am->IsActionHighlighted(ActionType.CraftAction, actions[i]);
         s.Combo = Lit(0) ? Move.Touch : Lit(1) ? Move.Standard : Move.None;
         s.CanFree = level >= 100 && !s.Free && actions[2] != 0 && am->GetActionStatus(ActionType.CraftAction, actions[2]) == 0;
-        s.Miracles = miracles.Available(observedMission?.Miracle, config.Miracle);
-        s.Charges = steady.Available(observedMission?.Steady, config.Steady);
+        // Record raw changes first. A reserved charge has not been consumed.
+        (s.Miracles, s.Charges) = mission.Usable(id,
+            miracles.Available(observedMission?.Miracle, config.Miracle),
+            steady.Available(observedMission?.Steady, config.Steady));
+        s.DutyUsed = miracles.Used > 0 || steady.Used > 0;
         s.Special = Availability(job, level, inv, am, s);
         live ??= book.Find((int)id, recipe.ItemResult.Value.Name.ToString(), table.ConditionsFlag, recipe.IsExpert, level >= 63);
         activity.Observe((int)id, step, v[1].Type == FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.Bool && v[1].Byte == 1, auto.Continuous, Environment.TickCount64, s.Special.Stock, miracles.Used, steady.Used);

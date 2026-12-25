@@ -159,7 +159,8 @@ public sealed unsafe partial class Plugin
         if (Read() != snapshot || !auto.Running) { auto.Pause("Craft changed. Rechecking step"); return; }
         status = am->GetActionStatus(type, id);
         if (status != 0) { auto.Pause($"{Solver.Name(move)} unavailable (game code {status})"); return; }
-        if (move == Move.Miracle && mission.Miracle == 0 || move == Move.Steady && mission.Steady == 0)
+        var usable = mission.Usable((uint)recipeId, x.S.Miracles, x.S.Charges);
+        if (move == Move.Miracle && usable.Miracles == 0 || move == Move.Steady && usable.Steady == 0)
         { auto.Pause($"No {Solver.Name(move)} charge"); return; }
         auto.Sent(move, now, x.S.Special.Stock, Timing.Delay(move, config.TimingMode, config.IntervalMs));
         if (!am->UseAction(type, id)) auto.Stop("Auto stopped. Game rejected the action.");

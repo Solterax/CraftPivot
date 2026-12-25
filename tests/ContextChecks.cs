@@ -29,6 +29,26 @@ static class ContextChecks
         check(MissionActions.From(1, 99, 2, 46843, 3) == new MissionActions(0, 3), "Steady only");
         check(MissionActions.From(1, 46843, 0, 41269, 0) == default, "empty charges");
         check(MissionActions.From(1, 46843, 1, 41269, 2) == new MissionActions(2, 1), "swapped slots");
+        var mission = new MissionActions(2, 1) { MainRecipe = 37671 };
+        check(mission.Usable(37670, 5, 5) == (1, 0) && mission.Usable(37671, 5, 5) == (2, 1),
+            "save the last charge of each action on precrafts and release both on the main recipe");
+        check(mission.Usable(37671, 0, 0) == (0, 0) && mission.Usable(37670, 0, 0) == (0, 0),
+            "zero limits disable both actions even on the main craft");
+        check((mission with { MainRecipe = null }).Usable(37671, 1, 1) == (1, 0) &&
+            (mission with { MainRecipe = 37506 }).Usable(37506, 1, 1) == (1, 1),
+            "unknown missions retain the floor and single-recipe missions can spend charges");
+        var budget = new Budget();
+        var supply = new MissionActions(3, 0) { MainRecipe = 37006 };
+        check(supply.Usable(37005, budget.Available(3, 2), 0) == (2, 0) && budget.Used == 0,
+            "reservation is not recorded as activity");
+        supply = supply with { Miracle = 2 };
+        check(supply.Usable(37005, budget.Available(2, 2), 0) == (1, 0) && budget.Used == 1,
+            "manual duty use counts once against the cap and leaves the reserve intact");
+        supply = supply with { Miracle = 1 };
+        check(supply.Usable(37005, budget.Available(1, 5), 0) == (0, 0) && budget.Used == 2 &&
+            supply.Usable(37005, 2, 0) == (0, 0), "retries and stale allowances cannot spend the last charge");
+        budget.Reset();
+        check(supply.Usable(37006, budget.Available(1, 1), 0) == (1, 0), "Miracle unlocked on main craft");
         var gate = new AutoGate();
         State start = new(3, 500, 0, 30, 89, Special: new(5, true, true, true));
         foreach (var move in new[] { Move.Basic, Move.Miracle, Move.CarefulObservation, Move.QuickInnovation, Move.HeartAndSoul })

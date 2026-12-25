@@ -21,6 +21,16 @@ static class ConditionChecks
         var fragile = new State(25, 2688, 2680, 2, 400, Primed, IQ: 6, Inn: 3);
         var repair = Expert.PlanStep(oizys, fragile, 21000, regular, reroll, null, 0);
         check(repair?.Moves[0] == Mend, "repair Oizys Essentials instead of fishing at two durability");
+        var ready = fragile with { D = 15, Inn = 0 };
+        check(Expert.PlanStep(oizys, ready, 21000, regular, reroll, null, 0)?.Moves[0] == Manipulation,
+            "use Primed Manipulation with usable durability");
+        var centered = ready with { Condition = Centered };
+        check(Expert.PlanStep(oizys, centered, 21000, regular, reroll, null, 0)?.Moves[0] == Rapid &&
+            new ExpertRisk(21000).Allowed(oizys, centered, Rapid), "Centered progress without duty charges");
+        check(!ExpertRisk.Demanding(oizys, 21000, ready with { Charges = 1 }) &&
+            !ExpertRisk.Demanding(oizys, 21000, ready with { DutyUsed = true }) &&
+            !ExpertRisk.Demanding(oizys, 21000, ready with { Miracles = 1 }) &&
+            ExpertRisk.Demanding(oizys, 21000, ready), "only use short bar setup on unaided crafts");
         var older = oizys with { Level = 90, Durability = 60 };
         var olderRepair = Expert.PlanStep(older, fragile, 21000, regular, reroll, null, 0);
         check(olderRepair?.Moves[0] == Mend, "respect level requirements for repairs without Pliant");

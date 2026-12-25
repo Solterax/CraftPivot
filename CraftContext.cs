@@ -21,6 +21,18 @@ internal sealed class CraftContext
 
 internal readonly record struct MissionActions(int Miracle, int Steady)
 {
+    // Null means unavailable recipe data. Keep the final charge until the main recipe is known.
+    internal uint? MainRecipe { get; init; }
+    internal bool Reserves(uint recipe) => MainRecipe != recipe || recipe == 0;
+
+    // Limits are remaining per-craft allowances, independent of the mission's charge floor.
+    internal (int Miracles, int Steady) Usable(uint recipe, int miracles, int steady)
+    {
+        int reserve = Reserves(recipe) ? 1 : 0;
+        return (Math.Clamp(miracles, 0, Math.Max(0, Miracle - reserve)),
+            Math.Clamp(steady, 0, Math.Max(0, Steady - reserve)));
+    }
+
     internal static MissionActions From(ushort mission, uint first, int count1, uint second, int count2)
     {
         if (mission == 0) return default;
