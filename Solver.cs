@@ -8,7 +8,7 @@ record struct State(int Step, int P, int Q, int D, int Cp, Condition Condition =
     int IQ = 0, Move Combo = Move.None, int Inn = 0, int GS = 0, int Ven = 0, int MM = 0,
     int Waste = 0, int Manip = 0, int Appraisal = 0, bool Free = false, bool CanFree = false,
     int Steady = 0, int Charges = 0, bool Expedience = false, bool Heart = false, int Miracles = 0, bool MiracleActive = false, Specialist Special = default);
-record Plan(Move[] Moves, State End, string? Alternative = null, bool FromRaphael = false);
+record Plan(Move[] Moves, State End, string? Alternative = null, bool FromRaphael = false, bool ProgressReserve = false);
 
 static class Solver
 {
@@ -197,6 +197,8 @@ static class Solver
 
     private static double Value(RecipeStats r, State s, int depth) =>
         Math.Min(s.Q, r.Target) * 1000000.0 + s.Charges * 10000 - depth * 100 + s.Cp * .05 + s.D * .1;
+
+    internal static Plan? Forecast(RecipeStats r, State s, CancellationToken token) => Search(r, s, token);
 
     internal static Plan? ProgressRoute(RecipeStats r, State start, int minimum, CancellationToken token)
     {

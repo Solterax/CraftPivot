@@ -12,6 +12,19 @@ static class ReliableRotation
             !expert && (flags & ~15) != 0 ||
             expert && (flags <= 0 || (flags & ~2047) != 0)) return null;
 
+        // A single counterexample rules out the macro before enumerating branches.
+        if (expert)
+        {
+            var probe = start;
+            for (int i = start.Step - 1; i < macro.Moves.Length && probe.P < r.Goal; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                var m = macro.Moves[i];
+                if (m == Move.None || !Solver.Advance(r, probe, Solver.Skills[(int)m - 1], out var nextProbe, replay: true)) return null;
+                probe = nextProbe;
+            }
+            if (probe.P < r.Goal || probe.Q < r.Target) return null;
+        }
         var possible = new Dictionary<State, int> { [start with { Q = 0 }] = start.Q };
         var next = new Dictionary<State, int>();
         int budget = 25000;

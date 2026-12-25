@@ -2,9 +2,15 @@ using CraftPivot;
 using static CraftPivot.Move;
 using static CraftPivot.Condition;
 
+if (args is ["expert", var samples, var seed, var mode, var workers, var path])
+{
+    ExpertBenchmark.Run(int.Parse(samples), int.Parse(seed), mode == "new", int.Parse(workers), path);
+    return;
+}
 if (args is ["reliable"]) { ReliableChecks.Cli(); return; }
 if (args.Length == 2 && args[0] == "codex") { Codex.Run(int.Parse(args[1])); return; }
 if (args.Length == 3) { ResinSimulation.Run(args); return; }
+ExpertChecks.Run();
 var r = new RecipeStats(100, 100, 100, 120, 5000, 70, 710, false, true);
 int count = 0;
 void Check(bool ok, string name)

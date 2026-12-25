@@ -64,6 +64,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     private long nextRead, changed;
     private Move[]? previous;
     private int previousStep;
+    private State? lastExpertStep;
+    private int observeRun;
     private static readonly uint[] Quests = [67979, 68153, 68132, 68137, 68147, 67969, 67974, 68142];
 
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, IGameGui gui, IObjectTable objects,
@@ -159,6 +161,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
             book.End();
             live = null;
             previous = null;
+            lastExpertStep = null;
+            observeRun = 0;
             recipeId = (int)id;
             miracles.Reset(); steady.Reset();
         }
@@ -270,6 +274,12 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                     uint activeRecipe = (uint)recipeId;
                     int flags = live!.Flags;
                     bool expert = live.Expert;
+                    if (expert && lastExpertStep?.Step != input.S.Step)
+                    {
+                        observeRun = Expert.CountWaits(lastExpertStep, input.S, observeRun);
+                        lastExpertStep = input.S;
+                    }
+                    int waits = observeRun;
                     var measure = measurement = new Measurement();
                     pending = Task.Run(() =>
                     {
@@ -277,7 +287,12 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                         long before = GC.GetAllocatedBytesForCurrentThread();
                         measure.Stage = "Checking Raphael rotation";
                         var result = ReliableRotation.Check(rotation, activeRecipe, input.R, input.S, flags, expert, token);
-                        if (result == null)
+                        if (result == null && expert)
+                        {
+                            measure.Stage = "Planning expert craft";
+                            result = Expert.PlanStep(input.R, input.S, required, odds, rerollOdds, tail, waits, token, resin);
+                        }
+                        else if (result == null)
                         {
                             measure.Stage = "Solving rotation";
                             var plan = (resin ? Resin.Project(input.R, input.S, token, odds) : null) ?? Solver.Solve(input.R, input.S, token, tail);

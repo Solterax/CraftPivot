@@ -59,6 +59,16 @@ Normal recipe estimates use 25% Good from level 63 onward, 20% below it, and 4% 
 
 Enable **Use Crafter's Delineations** in `/craftpivot` to allow specialist advice and Auto spending. It defaults to off. Each activation spends one delineation. With the appropriate soul crystal, inventory and game availability, the planner can consider Careful Observation up to three times, Heart and Soul once and Quick Innovation once per synthesis. A craft can spend up to five. It compares a paid option to the current projected finish and skips spending if the target is already forecast. Auto waits for inventory confirmation and any applicable buff. Specialist follow-ups are recalculated after activation.
 
+## Expert recipes
+
+The expert planner evaluates the likely response to the next condition, reserves progress resources and looks for buffed Byregot's Blessing finishes. It keeps a passing route when available. On demanding high-minimum recipes, the overlay labels the early progress reserve separately from a quality forecast. Only the next action is intended for use before replanning. The setup policy stops adding speculative Observes after four in a row. A separate finishing combo can still use Observe. A missed personal target allows completion. A recipe's mandatory minimum still applies.
+
+**Crumbling Aqueduct Resin is experimental. Use Trial Synthesis.** Of 20,000 simulated attempts, 1,741 finished at or above the 31,500 minimum (8.705%) and 1,704 finished at 31,520 (8.520%). The remaining 18,259 stopped without a legal finish. Mean length was 50.99 actions. The longest Observe streak was five.
+
+The simulation starts at zero quality with 5,953 craftsmanship, 5,605 control, 791 CP and enhanced Good. It uses no specialist or duty actions. It samples a fixed distribution derived from the expert prior and 51 observed transitions from two trial crafts. The solver receives the same distribution. This measures performance under that model only. Live rates may differ. The benchmark checks the cached Raphael macro before each decision.
+
+Run `dotnet run -c Release --project tests -- expert 20000 100000 new 6 results.csv` for seeds 100000 through 119999. Replace `new` with `both` for a matched baseline.
+
 ## Archaeological Extraction Resin
 
 Use Carpenter 100 with the perfected Cosmic tool, 5,933 craftsmanship, 5,470 control and 649 CP before food. Apply HQ All i Pebre and HQ Cunning Craftsman's Tisane for 5,933 / 5,585 / 776. Set 100% quality and one Miracle. The specialized planner matches recipe 37987, base progress 315 and base quality 305 with enhanced Good. Unsupported states and setups use the general solver.
