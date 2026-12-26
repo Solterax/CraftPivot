@@ -1,10 +1,39 @@
 # Craft Pivot IPC v1
 
-Available since Craft Pivot 0.17.0. Use the Dalamud plugin interface on the framework thread.
-Call from a framework update or schedule with IFramework.RunOnFrameworkThread. Handle an unavailable provider
-during startup, plugin updates and unload. All gates are functions, including Stop and CancelSimulation.
+[Back to Craft Pivot](README.md) · [C# example](#example-consumer) · [Live state](#live-state) · [Simulation results](#simulation-results)
+
+Available since Craft Pivot 0.17.0. All nine calls are Dalamud functions under `CraftPivot.V1.`.
+
+**Call on the framework thread.** Use a framework update or schedule work with `IFramework.RunOnFrameworkThread`.
+Handle unavailable providers during startup, updates and unload. Catch IPC exceptions in the calling plugin and disable controls until the provider is available.
+
+## Function reference
+
+Prefix each name with `CraftPivot.V1.`. The return type is the last generic argument to `GetIpcSubscriber`.
+
+| Function | Arguments | Returns | Purpose |
+| --- | --- | --- | --- |
+| `ApiVersion` | None | `int` | Returns `1`. |
+| `GetState` | None | `string` | Read [live state](#live-state) as JSON. |
+| `StartCrafting` | `uint recipeId`, `int count` | `bool` | Prepare 1–999 syntheses of the selected recipe. |
+| `StartAuto` | `uint recipeId`, `int step` | `bool` | Enable Auto for the current synthesis. |
+| `UseNextStep` | `uint recipeId`, `int step` | `bool` | Send one action and await game confirmation. |
+| `Stop` | None | `bool` | Stop Auto, preparation and future repeats. |
+| `StartSimulation` | `uint recipeId`, `int count` | `bool` | Start 1–50,000 trials. |
+| `GetSimulation` | None | `string` | Read [simulation results](#simulation-results) as JSON. |
+| `CancelSimulation` | None | `bool` | Request cancellation of a running simulation. |
+
+### Calling rules
+
+- **Recipe selection.** Pass the `Recipe` row ID. Both start commands for selected recipes require the matching recipe in the open standard or Cosmic crafting log. They leave the selection unchanged.
+- **Crafting.** `StartCrafting` uses saved food, medicine and Auto preferences. It may spend items. If Auto is disabled, use `StartAuto` during synthesis or execute individual steps.
+- **Live steps.** `StartAuto` and `UseNextStep` require idle Auto and a matching live step. Send `UseNextStep` only when `NextAction` is present. Some actions leave the step number unchanged. Never send actions repeatedly from a polling loop.
+- **Confirmation.** A `true` result acknowledges a request. Check `LastResult` for the confirmed craft outcome. After `false`, refresh state before deciding whether to retry.
+- **Shared work.** The overlay and IPC callers share one craft and one simulation. `Stop` and `CancelSimulation` affect that shared work and preserve saved settings. `Stop` cannot undo a sent action or abandon a synthesis.
 
 ## Example consumer
+
+Start 100 simulated crafts for the expected recipe. Invoke this method once per request.
 
 ```csharp
 using Dalamud.Plugin;
@@ -23,58 +52,48 @@ static bool TrySimulateSelected(IDalamudPluginInterface pi, uint expectedRecipe)
 }
 ```
 
-Call once when requested. Poll `CraftPivot.V1.GetSimulation` on later updates until
-`Running` is false. Check `Error`, `Cancelled`, `RecipeId`, `Requested` and `Done`
-before using results. Never block the framework thread. Catch Dalamud IPC exceptions
-at your integration boundary and disable controls until the provider is available.
+Poll `CraftPivot.V1.GetSimulation` on later updates until `Running` is false. Check `Error`, `Cancelled`, `RecipeId`, `Requested` and `Done` before using results. Never block the framework thread.
 
-## Function reference
+## Live state
 
-Prefix each name with `CraftPivot.V1.`. The return type is the last generic argument to GetIpcSubscriber.
+`GetState` returns a JSON string. Unavailable values may be `null`.
 
-| Name | Arguments | Returns |
-| --- | --- | --- |
-| ApiVersion | none | int, currently 1 |
-| GetState | none | string, JSON snapshot |
-| StartCrafting | uint recipeId, int count | bool, accepted preparation for 1 to 999 syntheses |
-| StartAuto | uint recipeId, int step | bool, enabled Auto for this live craft |
-| UseNextStep | uint recipeId, int step | bool, action sent and awaiting confirmation |
-| Stop | none | bool, stops Auto and cancels pending preparation and repeats |
-| StartSimulation | uint recipeId, int count | bool, accepted 1 to 50,000 trials |
-| GetSimulation | none | string, JSON snapshot |
-| CancelSimulation | none | bool, cancellation requested for a running simulation |
+| Fields | Meaning |
+| --- | --- |
+| `RecipeId`, `Crafting`, `Transitioning` | Selected or active recipe and synthesis state. Recipe ID is `0` when unavailable. |
+| `Step`, `Condition` | Current step and condition name. Step is `0` without a live snapshot. |
+| `Progress`, `Goal`, `Quality`, `Target` | Current progress and quality alongside their goals. |
+| `Durability`, `Cp` | Remaining resources. |
+| `Solving`, `Auto`, `Waiting` | Solver activity, continuous Auto and pending action confirmation. |
+| `NextAction`, `Message` | Recommended action display name and current status. |
+| `Batch` | Active batch with `RecipeId`, `Done`, `Total` and `UseAuto`. |
+| `Duty` | `MainRecipe`, `Reserved` and usable `MaterialMiracle` and `StellarSteadyHand` counts after limits and reserves. |
+| `LastResult` | Last observed outcome with `Sequence`, `RecipeId`, `Success`, `Quality`, `MaxQuality` and `Step`. |
 
-Use the Recipe row ID, not an item ID. StartCrafting and StartSimulation require a matching
-selection in the open normal or Cosmic crafting log. Neither opens the log or changes recipes.
-StartCrafting may consume food and medicine and uses the saved Auto preference. If Auto is disabled,
-use StartAuto during synthesis or execute individual steps. A true return acknowledges the request.
-Check LastResult for a confirmed outcome. Stop cannot undo a sent action or abandon a synthesis.
+Record `LastResult.Sequence` before starting. The counter resets on plugin reload and advances when Craft Pivot observes a terminal synthesis state. An interrupted or unobserved ending may leave it unchanged.
 
-StartAuto and UseNextStep require the matching live step and idle Auto. Only send UseNextStep when
-NextAction is present. If a call returns false, refresh state before deciding whether to retry.
-Some actions leave the step number unchanged. Never repeatedly invoke an action in a polling loop.
-The overlay, IPC and other callers share one craft and one simulation. Stop and CancelSimulation
-apply to the shared work. Neither one changes saved settings.
+## Simulation results
 
-## JSON fields
+`GetSimulation` returns a JSON string. Trials use current stats, active buffs and saved options without spending items.
 
-GetState includes RecipeId (0 when unavailable), Crafting, Transitioning, Step (0 without a live snapshot),
-Condition, Progress, Goal, Quality, Target, Durability, Cp, Solving, Auto, Waiting, NextAction
-(display name), Message, Batch, Duty and LastResult. Missing values may be null.
-Batch contains RecipeId, Done, Total and UseAuto. Duty contains MainRecipe, Reserved,
-MaterialMiracle and StellarSteadyHand. Counts reflect usable charges under the per-craft limit
-and the automatic precraft reserve. LastResult contains Sequence, RecipeId, Success, Quality,
-MaxQuality and Step. Compare Sequence against its value before starting. It resets on plugin reload
-and advances only when a terminal synthesis state is observed. An interrupted or unobserved ending
-may leave LastResult unchanged.
+| Fields | Meaning |
+| --- | --- |
+| `RecipeId`, `Requested`, `Done` | Recipe ID and trial counts requested and completed. |
+| `Running`, `Cancelled`, `Error` | Worker status and any reported error. |
+| `Success` | Completions meeting mandatory quality. |
+| `Target`, `Max` | Successful crafts reaching the configured target or maximum quality, respectively. |
+| `Steps`, `Delineations`, `Miracles`, `Steady` | Total steps and resources used. |
+| `Blocked`, `Limited` | Attempts blocked by an invalid action or stopped at the simulation limit. |
 
-GetSimulation includes RecipeId, Requested, Running, Cancelled, Error, Done, Success, Target, Max,
-Steps, Delineations, Miracles, Steady, Blocked and Limited. All counts are cumulative.
-Success counts completions meeting mandatory quality. Target and Max count successful crafts
-at the configured target and at maximum quality. Divide each by Done for rates when Done is positive.
-The simulator uses current stats, active buffs and saved options without spending items.
+Counts are cumulative for the run. Divide `Success`, `Target` or `Max` by `Done` when `Done > 0` to calculate rates.
 
 ## Offline verification
 
-Build CraftPivot in Release mode with DALAMUD_HOME set, then run
-`dotnet run -c Release --project tests/IpcSmoke`. This uses in-memory call gates and the built DLL.
+Set `DALAMUD_HOME` to the Dalamud reference directory and run from the repository root.
+
+```sh
+dotnet build -c Release
+dotnet run -c Release --project tests/IpcSmoke
+```
+
+The smoke test uses in-memory call gates and the built DLL.
