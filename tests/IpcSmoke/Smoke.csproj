@@ -2,10 +2,13 @@
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="FFXIVClientStructs" HintPath="$(DALAMUD_HOME)/FFXIVClientStructs.dll" />
+    <Reference Include="InteropGenerator.Runtime" HintPath="$(DALAMUD_HOME)/InteropGenerator.Runtime.dll" />
     <Reference Include="Dalamud" HintPath="$(DALAMUD_HOME)/Dalamud.dll" />
     <Reference Include="CraftPivot" HintPath="../../bin/Release/CraftPivot.dll" />
   </ItemGroup>

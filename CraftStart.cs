@@ -232,7 +232,7 @@ public sealed unsafe partial class Plugin
         { CancelPreparation("Equip the crafting job for this recipe."); return; }
         var addon = (AtkUnitBase*)gui.GetAddonByName(selected.Cosmic ? "WKSRecipeNotebook" : "RecipeNote").Address;
         if (addon == null || !addon->IsVisible || !addon->IsReady || addon->NumBlockingAddons > 0) return;
-        var button = selected.Cosmic ? addon->GetComponentButtonById(50) : ((AddonRecipeNote*)addon)->SynthesizeButton;
+        var button = SynthesizeButton(addon, selected.Cosmic);
         if (p.Refreshing(now) && (button == null || !button->IsEnabled)) return;
         if (button == null) { CancelPreparation("Synthesize button unavailable."); return; }
         var note = RecipeNote.Instance();

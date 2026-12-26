@@ -31,6 +31,7 @@ public class Config : IPluginConfiguration
     public string? ActiveThemeName { get; set; }
     public Dictionary<string, int> ThemeColours { get; set; } = new();
     public bool AutoShow = true;
+    public bool ReplaceSynthesize = true;
     public bool Delineations = false;
     public bool Learn = true;
     public List<RecipeHistory> History = new();
@@ -71,7 +72,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     private static readonly uint[] Quests = [67979, 68153, 68132, 68137, 68147, 67969, 67974, 68142];
 
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, IGameGui gui, IObjectTable objects,
-        IDataManager data, IPluginLog log, ICondition conditions, IFramework framework)
+        IDataManager data, IPluginLog log, ICondition conditions, IFramework framework, IAddonLifecycle lifecycle)
     {
         this.conditions = conditions; this.pi = pi; this.commands = commands; this.gui = gui; this.objects = objects; this.data = data; this.log = log;
         config = pi.GetPluginConfig() as Config ?? new();
@@ -83,11 +84,14 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         commands.AddHandler("/craftpivot", new CommandInfo((_, args) => { if (SimulationCommand(args)) return; if (args.Trim().Equals("stop", StringComparison.OrdinalIgnoreCase)) StopCrafting(); else if (args.Trim().Equals("stats", StringComparison.OrdinalIgnoreCase)) OpenStats(); else if (args.Trim().Equals("perf", StringComparison.OrdinalIgnoreCase)) OpenStats(3); else if (args.Trim().Equals("raphael", StringComparison.OrdinalIgnoreCase)) OpenStats(4); else if (settings) settings = false; else Open(); }) { HelpMessage = "Settings and advice. Use /craftpivot simulate 100 for trials, /craftpivot stats for condition rates or /craftpivot stop to cancel Auto." });
         pi.UiBuilder.OpenConfigUi += Open;
         pi.UiBuilder.OpenMainUi += Open;
+        this.lifecycle = lifecycle;
+        RegisterSynthesisButtons();
         pi.UiBuilder.Draw += Draw;
     }
     private void Open() { settings = true; context.Dismissed = false; nextCollapsed = false; }
     public void Dispose()
     {
+        RemoveSynthesisButtons();
         UnregisterIpc();
         pi.UiBuilder.Draw -= Draw;
         pi.UiBuilder.OpenConfigUi -= Open;

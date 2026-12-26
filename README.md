@@ -33,7 +33,9 @@ Craft Pivot follows the normal or Cosmic crafting log. It opens on the right whe
 1. Select the recipe, assign materials and set **Craft X times** to 1–999. The count resets to one when the batch ends.
 2. Optionally enable **Use food and medicine** and choose both items from your inventory.
 3. Enable **Start Auto with each craft** for automatic execution, or leave it off for manual play. This preference persists.
-4. Click **Start Crafting**. Craft Pivot checks your buffs before synthesis and begins solving on step one.
+4. Click **Start Crafting** in the game log. Craft Pivot checks your buffs before synthesis and begins solving on step one.
+
+**Synthesize button.** Craft Pivot replaces the standard Synthesize button while its controls are active in either crafting log. Quick Synthesis and Trial Synthesis stay unchanged. When the game disables Synthesize or the button cannot be identified, use **Start Crafting** on the overlay. Clear **Replace Synthesize with Start Crafting** in settings to keep the two buttons separate.
 
 **Consumables.** Craft Pivot remembers your selections and item quality across restarts. It checks stock, waits for both effects and checks them again before each repeat. An active HQ effect satisfies an NQ selection. Other buffs may be replaced. The plugin may close and reopen the log to leave crafting stance.
 

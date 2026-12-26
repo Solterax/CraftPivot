@@ -200,11 +200,12 @@ public sealed partial class Plugin
                 Divider();
             }
             else previewHeight = ImGui.GetWindowSize().Y;
+            bool action = true;
             if (preparation is { Live: false })
             {
                 if (Button(preparation.Starting ? "Stop after start" : "Cancel start")) StopCrafting();
             }
-            else if (context.Selection is { } recipe)
+            else if (context.Selection is { } recipe && !NativeStartAvailable(recipe))
             {
                 if (Button("Start Crafting")) BeginPreparation(recipe, now);
             }
@@ -223,7 +224,8 @@ public sealed partial class Plugin
                 ImGui.EndDisabled();
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip("Use the suggested actions for this craft only.");
             }
-            if (live || context.Selection != null || preparation is { Live: false } || auto.Continuous) ImGui.SameLine();
+            else action = false;
+            if (action) ImGui.SameLine();
             if (ToolIcon(true)) settings = !settings;
             ImGui.SameLine();
             if (ToolIcon(false)) { if (showStats) showStats = false; else OpenStats(); }
@@ -283,6 +285,8 @@ public sealed partial class Plugin
         Right(ImGui.CalcTextSize("Appearance").X + ImGui.GetStyle().FramePadding.X * 2);
         if (Button("Appearance")) OpenAppearance();
         bool edit = ImGui.Checkbox("Show in crafting logs and during synthesis", ref config.AutoShow);
+        edit |= ImGui.Checkbox("Replace Synthesize with Start Crafting", ref config.ReplaceSynthesize);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Use Craft Pivot's food, medicine, repeat count and Auto settings from the crafting log.");
         edit |= ImGui.Checkbox("Learn from observed conditions", ref config.Learn);
         edit |= ImGui.Checkbox("Expanded expert search (experimental)", ref config.ExperimentalExpertSearch);
         if (ImGui.IsItemHovered())

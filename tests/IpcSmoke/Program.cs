@@ -1,3 +1,4 @@
+using FFXIVClientStructs.FFXIV.Component.GUI;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -46,6 +47,53 @@ for (var i = 0; i < 2; i++)
     Check(calls.Count == 0);
 }
 Console.WriteLine("All nine IPC calls passed two load/unload cycles.");
+
+var listeners = new HashSet<(object, string, Delegate)>();
+Field("starts").SetValue(plugin, Array.CreateInstance(Field("starts").FieldType.GetElementType()!, 2));
+Field("lifecycle").SetValue(plugin, Gate.Make(typeof(IAddonLifecycle), (method, args) =>
+{
+    var key = (args![0]!, (string)args[1]!, (Delegate)args[2]!);
+    Check(method.Name == "RegisterListener" ? listeners.Add(key) : listeners.Remove(key));
+    return null;
+}));
+for (int i = 0; i < 2; i++)
+{
+    typeof(Plugin).GetMethod("RegisterSynthesisButtons", flags)!.Invoke(plugin, null);
+    Check(listeners.Count == 6 && listeners.Count(l => l.Item2 == "RecipeNote") == 3 &&
+        listeners.Count(l => l.Item2 == "WKSRecipeNotebook") == 3);
+    typeof(Plugin).GetMethod("RemoveSynthesisButtons", flags)!.Invoke(plugin, null);
+    Check(listeners.Count == 0);
+}
+
+unsafe
+{
+    var matches = typeof(Plugin).GetMethod("HasStartEvent", BindingFlags.Static | BindingFlags.NonPublic)!
+        .CreateDelegate<MatchesStart>();
+    AtkUnitBase log = default;
+    AtkComponentNode owner = default, other = default;
+    AtkComponentButton button = default;
+    AtkEvent click = default;
+    button.OwnerNode = &owner;
+    Check(!matches(&log, &button, null));
+    owner.AtkResNode.AtkEventManager.Event = &click;
+    click.Listener = (AtkEventListener*)&log;
+    click.State.EventType = AtkEventType.ButtonClick;
+    click.Node = (AtkResNode*)&owner;
+    click.Param = 42;
+    Check(matches(&log, &button, null) && matches(&log, &button, &click));
+    var copy = click;
+    Check(matches(&log, &button, &copy));
+    copy.Node = (AtkResNode*)&other;
+    Check(!matches(&log, &button, &copy));
+    copy.Node = click.Node;
+    copy.Param++;
+    Check(!matches(&log, &button, &copy));
+    click.State.EventType = AtkEventType.MouseOver;
+    Check(!matches(&log, &button, &click));
+}
+Console.WriteLine("Synthesis button event filtering and listener cleanup passed.");
+
+unsafe delegate bool MatchesStart(AtkUnitBase* addon, AtkComponentButton* button, AtkEvent* click);
 
 public class Gate : DispatchProxy
 {
