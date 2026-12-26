@@ -19,16 +19,14 @@ internal sealed class CraftContext
     internal Preview? Selection { get; private set; }
     internal bool Live { get; private set; }
     internal bool Dismissed { get; set; }
-    private long graceUntil;
-    public void Update(Preview? selection, bool live, long now)
+    public void Update(Preview? selection, bool live)
     {
         if (live && !Live || selection != null && Selection?.Id != selection?.Id) Dismissed = false;
-        if (!live && selection == null && Selection != null && !Dismissed) graceUntil = now + 1200;
-        if (live || selection != null) graceUntil = 0;
         Live = live;
         Selection = live ? null : selection;
     }
-    internal bool Show(long now) => !Dismissed && (Live || Selection != null || now < graceUntil);
+    internal bool Show(bool logVisible, bool autoShow = true, bool running = false) =>
+        (Live || logVisible && Selection != null) && (running || autoShow && !Dismissed);
 }
 
 internal readonly record struct MissionActions(int Miracle, int Steady)

@@ -127,8 +127,15 @@ public sealed partial class Plugin
         try
         {
             Statistics();
-            if (!context.Show(now) && preparation == null) previewPosition = null;
-            if (auto.Running || preparation != null || settings || config.AutoShow && (context.Show(now) || rotationOpen && showResult && !context.Dismissed)) DrawOverlay(now);
+            // The game can hide the log between recipe polls. Check the actual addon on every draw.
+            var log = ReadLogBounds();
+            if (settings || context.Show(log.HasValue, config.AutoShow, auto.Running || preparation != null))
+                DrawOverlay(now, log);
+            else
+            {
+                wasLive = false;
+                if (preparation == null) previewPosition = null;
+            }
             if (draft != null) DrawAppearance(draft);
         }
         finally
@@ -142,7 +149,7 @@ public sealed partial class Plugin
     private bool wasLive;
     private Vector2? previewPosition;
 
-    private void DrawOverlay(long now)
+    private void DrawOverlay(long now, LogBounds? logBounds)
     {
         var visible = true;
         var viewport = ImGui.GetMainViewport();
@@ -151,7 +158,7 @@ public sealed partial class Plugin
         float maxHeight = area.Y * .95f;
         bool live = context.Live;
         var flags = live ? ImGuiWindowFlags.None : ImGuiWindowFlags.AlwaysAutoResize;
-        if (ReadLogBounds() is { } log)
+        if (logBounds is { } log)
         {
             var origin = viewport.WorkPos - viewport.Pos;
             var bounds = new LogBounds(log.X - origin.X, log.Y - origin.Y, log.Width);

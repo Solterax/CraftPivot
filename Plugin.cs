@@ -150,12 +150,12 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
             live = null;
             SaveHistory();
             activity.Close();
-            context.Update(player == null ? null : ReadSelection(), false, Environment.TickCount64);
+            context.Update(player == null ? null : ReadSelection(), false);
             lastStep = recipeId = 0;
             resultRecorded = false;
             return null;
         }
-        context.Update(null, true, Environment.TickCount64);
+        context.Update(null, true);
         var note = RecipeNote.Instance();
         var ps = PlayerState.Instance();
         var am = ActionManager.Instance();
