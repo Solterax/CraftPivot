@@ -89,8 +89,9 @@ public sealed unsafe partial class Plugin
             if (!ImGui.Begin("##CraftPivotBatch", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoBackground |
                 ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoFocusOnAppearing |
                 ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoScrollWithMouse)) return;
-            float center = anchor->ScreenY + Math.Min(anchor->Height * .5f, quick == null ? 11f : 10f) * scale
-                + ImGui.GetMainViewport().Pos.Y;
+            // The Cosmic anchor is the full Start button, not the smaller Quick button.
+            float center = quick == null ? pos.Y + height * .5f
+                : anchor->ScreenY + Math.Min(anchor->Height * .5f, 10f) * scale + ImGui.GetMainViewport().Pos.Y;
             if (quick != null)
             {
                 // Only the regular log needs its full-size Quick Synthesis button covered.
@@ -101,10 +102,13 @@ public sealed unsafe partial class Plugin
             }
             float unit = quick == null ? scale : Math.Min(width / 126f, height / 20f);
             ImGui.SetWindowFontScale(11.8f * unit / Unit);
-            float h = Unit + 6 * unit;
-            ImGui.SetCursorPos(new Vector2(2 * unit, Math.Max(0, center - pos.Y - h / 2)));
+            float padding = (quick == null ? 4.5f : 3f) * unit;
+            float h = Unit + 2 * padding;
+            float top = quick == null ? BatchCount.CenteredTop(center, h) - ImGui.GetWindowPos().Y
+                : center - pos.Y - h / 2;
+            ImGui.SetCursorPos(new Vector2(2 * unit, Math.Max(0, top)));
             ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(2 * unit, 0));
-            ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(unit, 3 * unit));
+            ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(unit, padding));
             ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, h / 2);
             ImGui.PushStyleColor(ImGuiCol.FrameBg, 0xFF191919u);
             ImGui.PushStyleColor(ImGuiCol.FrameBgHovered, 0xFF252525u);

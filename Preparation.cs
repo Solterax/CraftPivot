@@ -39,6 +39,8 @@ internal static class BatchCount
         return Clamp(value, limit);
     }
 
+    internal static float CenteredTop(float center, float height) => MathF.Round(center - height * .5f);
+
     internal static (float X, float Width)? CosmicRow(float logX, float startX, float scale)
     {
         float width = 110 * scale;

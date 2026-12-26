@@ -15,6 +15,11 @@ static class PreparationChecks
             BatchCount.Clamp(0, 5) == 1 && BatchCount.Clamp(5, null) == 1, "inventory update and zero availability");
         foreach (float scale in new[] { .8f, 1f, 1.5f, 2f })
         {
+            float center = 26 + 14 * scale;
+            float height = 20.8f * scale;
+            float top = BatchCount.CenteredTop(center, height);
+            check(Math.Abs(top + height / 2 - center) <= .5f && top == MathF.Round(top),
+                "Cosmic quantity row shares Start button center to nearest pixel");
             var row = BatchCount.CosmicRow(30, 30 + 459 * scale, scale);
             check(row is { } r && Math.Abs(r.X + r.Width + 5 * scale - (30 + 459 * scale)) < .01f &&
                 r.Width == 110 * scale, "Cosmic quantity row stays left of Start Crafting at game scale");
