@@ -9,7 +9,9 @@ Live performance may differ.
 
 These results use default search, specialist actions and a 31,520 planning target. In-game non-HQ recipes can use the mandatory threshold of 31,500 as their target.
 
-In 5,000 offline specialist simulations, 4,822 reached the minimum (96.44%) and 4,806 reached maximum quality (96.12%). The solver averaged 71.12 steps and 0.36 delineations per attempt.
+The v0.19.0 baseline and v0.19.1 both reached the minimum in 4,834 of 5,000 specialist simulations (96.68%) and maximum quality in 4,787 (95.74%). They averaged 63.92 steps and 0.26 delineations per attempt.
+
+Run `dotnet run -c Release --project tests -- simulation` for the frozen 5,000-craft comparison. To test cached condition probabilities against fresh calculations, run `dotnet run -c Release --project tests -- odds "path/to/CraftPivot.json"`. This reads the History section, adds synthetic observations in memory and times two expert probability tables per step. It leaves the configuration file unchanged.
 
 ### Reproduce the first batch
 

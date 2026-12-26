@@ -28,15 +28,23 @@ internal sealed record TrialTotals(int Done = 0, int Success = 0, int Target = 0
 
 internal static class Simulation
 {
+    // A single immutable input owns this tree. The parent identifies the full
+    // preceding decision path, including the carried plan, without copying it.
+    private sealed class Openings
+    {
+        internal readonly Dictionary<(int Parent, State State, int Waits), (int Id, Plan Plan)> Nodes = new();
+    }
+
     internal const int MaxCount = 50000;
     internal static void Run(SimulationInput input, Action<TrialTotals> publish, CancellationToken token)
     {
         if (input.Count is < 1 or > MaxCount) throw new ArgumentOutOfRangeException(nameof(input.Count));
         var totals = new TrialTotals();
+        var cache = input.Count > 1 ? new Openings() : null;
         for (int i = 0; i < input.Count; i++)
         {
             token.ThrowIfCancellationRequested();
-            totals = totals.Add(Attempt(input, input.Seed + i, token), input);
+            totals = totals.Add(Attempt(input, input.Seed + i, token, cache), input);
             publish(totals);
         }
     }
@@ -49,8 +57,12 @@ internal static class Simulation
         return Condition.Normal;
     }
 
-    internal static Trial Attempt(SimulationInput input, int seed, CancellationToken token = default)
+    internal static Trial Attempt(SimulationInput input, int seed, CancellationToken token = default) =>
+        Attempt(input, seed, token, null);
+
+    private static Trial Attempt(SimulationInput input, int seed, CancellationToken token, Openings? cache)
     {
+        int parent = 0;
         var recipe = input.Recipe;
         var r = recipe.Stats with { Target = input.Target };
         var s = new State(1, 0, recipe.Initial, r.Durability, r.MaxCp, CanFree: Solver.Unlocked(Move.Perfection, r.Level),
@@ -73,22 +85,38 @@ internal static class Simulation
             var rates = input.Rates[s.MiracleActive ? 1 : 0];
             var rerolls = input.Rates[s.MiracleActive ? 4 : 3];
             bool resin = recipe.Id == 37987 && input.Miracles == 1;
-            var plan = ReliableRotation.Check(input.Rotation, recipe.Id, r, s, input.Flags, recipe.Expert, token);
-            if (plan == null && recipe.Expert)
+            Plan? plan;
+            var key = (parent, s, waits);
+            bool opening = cache != null && parent >= 0 && actionsUsed < 8;
+            if (opening && cache!.Nodes.TryGetValue(key, out var saved))
             {
-                bool hard = !resin && ExpertRisk.Eligible(r, s, input.Minimum);
-                bool reroll = s.Special.Can(CarefulObservation);
-                plan = Expert.PlanStep(r, s, input.Minimum, rates[c], reroll ? rerolls[c] : rates[c], tail, waits,
-                    token, resin, hard ? rates : null, hard && reroll ? rerolls : null,
-                    input.Expanded ? 0 : ExpertRisk.Classic);
+                (parent, plan) = saved;
             }
-            else if (plan == null)
+            else
             {
-                plan = (resin ? Resin.Project(r, s, token, rates[c]) : null) ?? Solver.Solve(r, s, token, tail);
-                plan = Lookahead.Choose(r, s, plan, rates[c], input.Minimum);
-                plan = Solver.PreserveStacks(r, s, plan, token);
-                plan = Specialist.Improve(r, s, plan, rerolls[c], input.Minimum);
-                plan = Completion.Ensure(r, s, plan, input.Minimum, token);
+                plan = ReliableRotation.Check(input.Rotation, recipe.Id, r, s, input.Flags, recipe.Expert, token);
+                if (plan == null && recipe.Expert)
+                {
+                    bool hard = !resin && ExpertRisk.Eligible(r, s, input.Minimum);
+                    bool reroll = s.Special.Can(CarefulObservation);
+                    plan = Expert.PlanStep(r, s, input.Minimum, rates[c], reroll ? rerolls[c] : rates[c], tail, waits,
+                        token, resin, hard ? rates : null, hard && reroll ? rerolls : null,
+                        input.Expanded ? 0 : ExpertRisk.Classic);
+                }
+                else if (plan == null)
+                {
+                    plan = (resin ? Resin.Project(r, s, token, rates[c]) : null) ?? Solver.Solve(r, s, token, tail);
+                    plan = Lookahead.Choose(r, s, plan, rates[c], input.Minimum);
+                    plan = Solver.PreserveStacks(r, s, plan, token);
+                    plan = Specialist.Improve(r, s, plan, rerolls[c], input.Minimum);
+                    plan = Completion.Ensure(r, s, plan, input.Minimum, token);
+                }
+                if (opening && cache!.Nodes.Count < 1024 && plan != null)
+                {
+                    parent = cache.Nodes.Count + 1;
+                    cache.Nodes.Add(key, (parent, plan));
+                }
+                else parent = -1;
             }
             if (plan == null || plan.Moves.Length == 0) return End(TrialOutcome.Stalled);
             var move = plan.Moves[0];

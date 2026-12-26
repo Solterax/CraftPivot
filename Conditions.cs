@@ -60,6 +60,7 @@ sealed class ConditionBook(List<RecipeHistory> history)
             {
                 int mode = activation ? 2 : reroll ? (s.MiracleActive ? 4 : 3) : s.MiracleActive ? 1 : 0;
                 row.Counts(mode)[11 * (int)prior.Condition + (int)s.Condition]++;
+                Invalidate(mode, (int)prior.Condition);
                 Unsaved++;
             }
         }
@@ -120,13 +121,39 @@ sealed class ConditionBook(List<RecipeHistory> history)
         return p;
     }
 
+    // Framework thread only. Published arrays are immutable snapshots for solver workers.
+    // Versions span recipes because related recipes contribute to each other's priors.
+    private readonly Dictionary<(RecipeHistory, int, int, bool, bool), (long Version, Odds Value)> cache = new();
+    private readonly long[,] versions = new long[5, All.Length + 1];
+
+    private void Invalidate(int mode, int from)
+    {
+        versions[mode, from + 1]++;
+        versions[mode, 0]++; // pooled random rolls
+        if (mode is 0 or 1) Invalidate(mode + 3, from); // rerolls inherit these odds
+    }
+
+    internal Odds CachedRead(RecipeHistory row, int mode, int from, bool wholeSet = false, bool learn = true)
+    {
+        var key = (row, mode, from, wholeSet, learn);
+        long version = versions[mode, from + 1];
+        if (cache.TryGetValue(key, out var saved) && saved.Version == version) return saved.Value;
+        var odds = Calculate(row, mode, from, wholeSet, learn, true);
+        if (cache.Count >= 256 && !cache.ContainsKey(key)) cache.Clear();
+        cache[key] = (version, odds);
+        return odds;
+    }
+
+    public Odds Read(RecipeHistory row, int mode, int from, bool wholeSet = false, bool learn = true) =>
+        Calculate(row, mode, from, wholeSet, learn, false);
+
     // from=-1 pools random rolls. Other recipes contribute at most 100 prior samples.
-    public Odds Read(RecipeHistory row, int mode, int from, bool wholeSet = false, bool learn = true)
+    private Odds Calculate(RecipeHistory row, int mode, int from, bool wholeSet, bool learn, bool cached)
     {
         int forced = ForcedNext(row, mode, from);
         var p = Prior(row, mode, forced);
         if (learn && mode is 3 or 4 && forced < 0)
-            p = Read(row, mode == 3 ? 0 : 1, from, wholeSet, true).Used;
+            p = cached ? CachedRead(row, mode - 3, from, wholeSet).Used : Read(row, mode - 3, from, wholeSet).Used;
         var own = new int[11]; var others = new int[11];
         foreach (var h in history)
         {

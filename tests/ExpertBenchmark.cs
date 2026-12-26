@@ -50,9 +50,17 @@ static class ExpertBenchmark
             [odds, odds, odds, rerolls, rerolls], Macro, false, true, 5, 0, 0, 0, 0, count, 28670000);
         TrialTotals total = new();
         Simulation.Run(input, t => total = t, default);
+        // Frozen against unmodified v0.19.0 (a6177eb) with the shorter expert rotations.
+        if (count == 10)
+        {
+            var uncached = new TrialTotals();
+            for (int i = 0; i < count; i++)
+                uncached = uncached.Add(Simulation.Attempt(input, input.Seed + i), input);
+            if (total != uncached) throw new Exception("Batch cache changed the simulation");
+        }
         if (total.Done != count || total.Blocked + total.Limited != 0 ||
-            count == 5000 && (total.Success != 4822 || total.Max != 4806 || total.Items != 1806 ||
-                total.Steps != 355620 || total.Quality != 156998026))
+            count == 5000 && (total.Success != 4834 || total.Max != 4787 || total.Items != 1294 ||
+                total.Steps != 319601 || total.Quality != 157066262))
             throw new Exception($"Simulation diverged from the frozen sample. {total}");
         Console.WriteLine(total);
         var easy = input with

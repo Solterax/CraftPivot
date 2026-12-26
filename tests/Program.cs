@@ -2,6 +2,7 @@ using CraftPivot;
 using static CraftPivot.Move;
 using static CraftPivot.Condition;
 
+if (args is ["odds", var historyPath]) { ConditionCacheChecks.Profile(historyPath); return; }
 if (args is ["simulation"]) { ExpertBenchmark.SimulationChecks(5000); return; }
 if (args is ["tune"]) { ExpertBenchmark.Tune(); return; }
 if (args is ["expert", var samples, var seed, var mode, var workers, var path])

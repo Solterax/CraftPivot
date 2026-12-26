@@ -294,10 +294,10 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                     previousSpecial = input.S;
                     book.See(live!, input.S);
                     if (book.Unsaved >= 25) SaveHistory();
-                    var odds = book.Read(live!, input.S.MiracleActive ? 1 : 0, (int)input.S.Condition, false, config.Learn).Used;
+                    var odds = book.CachedRead(live!, input.S.MiracleActive ? 1 : 0, (int)input.S.Condition, false, config.Learn).Used;
                     currentOdds = odds;
                     var rerollOdds = input.S.Special.Can(Move.CarefulObservation)
-                        ? book.Read(live!, input.S.MiracleActive ? 4 : 3, (int)input.S.Condition, false, config.Learn).Used : odds;
+                        ? book.CachedRead(live!, input.S.MiracleActive ? 4 : 3, (int)input.S.Condition, false, config.Learn).Used : odds;
                     int required = requiredQuality;
                     var rotation = config.PreferRaphael ? macro : null;
                     uint activeRecipe = (uint)recipeId;
@@ -310,10 +310,10 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                     }
                     int waits = observeRun;
                     var transitions = expert && !resin && ExpertRisk.Eligible(input.R, input.S, required)
-                        ? ConditionBook.All.Select(c => c == input.S.Condition ? odds : book.Read(live!, 0, (int)c, false, config.Learn).Used).ToArray()
+                        ? ConditionBook.All.Select(c => c == input.S.Condition ? odds : book.CachedRead(live!, 0, (int)c, false, config.Learn).Used).ToArray()
                         : null;
                     var rerolls = transitions != null && input.S.Special.Can(Move.CarefulObservation)
-                        ? ConditionBook.All.Select(c => c == input.S.Condition ? rerollOdds : book.Read(live!, 3, (int)c, false, config.Learn).Used).ToArray()
+                        ? ConditionBook.All.Select(c => c == input.S.Condition ? rerollOdds : book.CachedRead(live!, 3, (int)c, false, config.Learn).Used).ToArray()
                         : null;
                     // Live action availability takes priority over an inferred inventory change.
                     var expertState = input.S with { Special = input.S.Special with { Observations = Math.Max(1, 3 - observationsUsed) } };

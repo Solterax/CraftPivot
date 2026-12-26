@@ -110,7 +110,7 @@ public sealed unsafe partial class Plugin
                 if (ImGui.Selectable(c.ToString(), from == (int)c)) { from = (int)c; follow = false; }
             ImGui.EndCombo();
         }
-        var odds = book.Read(selected, mode, from, wholeSet, config.Learn);
+        var odds = book.CachedRead(selected, mode, from, wholeSet, config.Learn);
         Divider();
         Pair($"{odds.Samples:N0} observations", $"{odds.OtherSamples:N0} from related recipes", Gold, Muted);
         if (!odds.Forced && mode is 0 or 3 && ConditionBook.EstimatedSet(selected))

@@ -98,6 +98,7 @@ static class ConditionChecks
             check(forecast != null && forecast.End.P >= 7200, "weighted resin forecast");
         }
         check(book.Read(b, 3, 0).Used[2] > book.Read(b, 0, 0).Used[2], "reroll learning");
+        ConditionCacheChecks.Run(copy);
         var gate = new AutoGate();
         foreach (var action in new[] { HeartAndSoul, CarefulObservation, QuickInnovation })
         {

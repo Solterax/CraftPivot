@@ -24,7 +24,11 @@ static class RecipeRules
 record struct State(int Step, int P, int Q, int D, int Cp, Condition Condition = Condition.Normal,
     int IQ = 0, Move Combo = Move.None, int Inn = 0, int GS = 0, int Ven = 0, int MM = 0,
     int Waste = 0, int Manip = 0, int Appraisal = 0, bool Free = false, bool CanFree = false,
-    int Steady = 0, int Charges = 0, bool Expedience = false, bool Heart = false, int Miracles = 0, bool MiracleActive = false, Specialist Special = default, bool DutyUsed = false);
+    int Steady = 0, int Charges = 0, bool Expedience = false, bool Heart = false, int Miracles = 0, bool MiracleActive = false, Specialist Special = default, bool DutyUsed = false)
+{
+    // Hash only the fields that vary most within one layer. Equality still compares the full state.
+    public override readonly int GetHashCode() => HashCode.Combine(P, Q, D, Cp, IQ, Inn, Manip, Combo);
+}
 record Plan(Move[] Moves, State End, string? Alternative = null, bool FromRaphael = false, bool ProgressReserve = false, bool Recheck = false);
 
 static class Solver
@@ -74,7 +78,7 @@ static class Solver
     internal static uint ActionId(Move m) => m == Move.None ? 0 : Definition(m).ActionId;
     internal static bool Unlocked(Move m, int level) => m != Move.None && level >= Definition(m).Level;
     public static string Name(Move m) => Definition(m).Name;
-    public static bool Advance(RecipeStats r, State s, Skill a, out State n, bool replay = false)
+    public static bool Advance(RecipeStats r, State s, in Skill a, out State n, bool replay = false)
     {
         n = s;
         var m = a.Id;
@@ -160,7 +164,49 @@ static class Solver
     }
 
     // Keep progress bands separate so quality-heavy branches cannot crowd out finishing routes.
-    private sealed record Node(State S, Node? Parent, Move Action, double Score);
+    private sealed class Node
+    {
+        public State S;
+        public Node? Parent;
+        public Move Action;
+        public double Score;
+        public Node Set(State state, Node? parent, Move action, double score)
+        {
+            S = state;
+            Parent = parent;
+            Action = action;
+            Score = score;
+            return this;
+        }
+    }
+
+    // Only the active search owns this workspace. Do not retain oversized node graphs.
+    private static Workspace? idle;
+    private sealed class Workspace
+    {
+        public readonly Skill[] Choices = new Skill[Skills.Length];
+        public readonly List<Node> Frontier = new();
+        public readonly PriorityQueue<Node, double>[] Bands = Enumerable.Range(0, 30)
+            .Select(_ => new PriorityQueue<Node, double>()).ToArray();
+        public readonly HashSet<State> Seen = new();
+        private readonly List<Node> pool = new();
+        private int used;
+        public Node Rent()
+        {
+            if (used == 8192) return new Node();
+            if (used == pool.Count) pool.Add(new Node());
+            return pool[used++];
+        }
+        public void Clear()
+        {
+            for (int i = 0; i < used; i++) pool[i].Parent = null;
+            used = 0;
+            Frontier.Clear();
+            Seen.Clear();
+            foreach (var band in Bands) band.Clear();
+        }
+    }
+
     private static double Rank(RecipeStats r, State s)
     {
         double resources = s.Cp / 24.0 + s.D / 10.0 + s.Manip * .46 + s.Waste * .32 + (s.Free ? 1.7 : 0)
@@ -250,16 +296,47 @@ static class Solver
 
     private static Plan? Search(RecipeStats r, State start, CancellationToken token, bool rescue = false, bool hold = false)
     {
-        List<Node> frontier = [new(start, null, Move.None, 0)];
-        var bands = Enumerable.Range(0, 30).Select(_ => new PriorityQueue<Node, double>()).ToArray();
-        var seen = new HashSet<State>();
+        var workspace = Interlocked.Exchange(ref idle, null) ?? new Workspace();
+        try { return SearchCore(workspace, r, start, token, rescue, hold); }
+        finally
+        {
+            workspace.Clear();
+            if (workspace.Seen.EnsureCapacity(0) <= 4096) Interlocked.CompareExchange(ref idle, workspace, null);
+        }
+    }
+
+    private static Plan? SearchCore(Workspace workspace, RecipeStats r, State start, CancellationToken token, bool rescue, bool hold)
+    {
+        var frontier = workspace.Frontier;
+        var bands = workspace.Bands;
+        var seen = workspace.Seen;
+        frontier.Add(workspace.Rent().Set(start, null, Move.None, 0));
+        Span<Skill> choices = workspace.Choices;
+        int length = 0;
+        foreach (var skill in Skills)
+        {
+            if (r.Level < skill.Level || skill.Id switch
+            {
+                Move.FinalAppraisal or Move.HeartAndSoul or Move.QuickInnovation or Move.CarefulObservation or Move.Miracle => true,
+                Move.Eye => start.Step != 1 || !r.Eye,
+                Move.Reflect or Move.Muscle => start.Step != 1,
+                Move.Manipulation => !r.Manip,
+                Move.Perfection => !start.CanFree,
+                Move.Steady => start.Charges == 0,
+                Move.Rapid or Move.Hasty or Move.Daring => start.Steady == 0 && start.Charges == 0,
+                Move.Tricks or Move.Precise or Move.Intensive => !start.Heart && start.Condition is not (Condition.Good or Condition.Excellent or Condition.GoodOmen),
+                _ => false
+            }) continue;
+            choices[length++] = skill;
+        }
+        choices = choices[..length];
         Node? best = null;
         for (int depth = 1; depth <= 55 && frontier.Count > 0; depth++)
         {
             token.ThrowIfCancellationRequested();
             seen.Clear();
             foreach (var parent in frontier)
-                foreach (var a in Skills)
+                foreach (ref readonly var a in choices)
                 {
                     if (hold && depth == 1 && a.Id == Move.Blessing) continue;
                     if (rescue && parent.S.Q >= r.Target && (a.Quality > 0 || a.Id is Move.Innovation or Move.Strides or Move.Eye)) continue;
@@ -267,15 +344,17 @@ static class Solver
                     if (s.P >= r.Goal)
                     {
                         double score = Value(r, s, depth);
-                        if (best == null || score > best.Score) best = new(s, parent, a.Id, score);
+                        if (best == null || score > best.Score) best = (best ?? workspace.Rent()).Set(s, parent, a.Id, score);
                         continue;
                     }
+                    if (depth == 55 || best != null && best.S.Q >= r.Target) continue;
                     var band = bands[10 * s.P / r.Goal + (s.IQ == 0 && s.Q > start.Q ? 10 : s.GS > 0 ? 20 : 0)];
                     var rank = Rank(r, s);
                     if (rescue) rank += 4.0 * s.P / r.BaseP;
                     if (band.Count >= 24 && band.Peek().Score >= rank || !seen.Add(s)) continue;
-                    if (band.Count >= 24) band.Dequeue();
-                    band.Enqueue(new(s, parent, a.Id, rank), rank);
+                    // An evicted node at this depth has no children yet.
+                    var child = band.Count >= 24 ? band.Dequeue() : workspace.Rent();
+                    band.Enqueue(child.Set(s, parent, a.Id, rank), rank);
                 }
             if (best != null && best.S.Q >= r.Target) break;
             frontier.Clear();
