@@ -47,7 +47,7 @@ Craft Pivot follows the normal or Cosmic crafting log. It opens on the right whe
 
 ## Live advice and Auto
 
-- **Next step** shows the current recommendation or the reason for a wait. Hover over shortened messages for details. A timeout leaves the last reason visible.
+- Hover over the recommended action to see the current wait reason or the last Auto stop message.
 - **Projected rotation** shows an estimate. Craft Pivot replans from the next live snapshot even if you choose a different action.
 - **Use next step** requires a ready plan and idle Auto. It never queues the click for a later step. Wait for confirmation before clicking again.
 - **Auto** waits for game availability, animation locks and fresh craft data. It stops on rejected or unconfirmed actions and ends with the synthesis.

@@ -184,17 +184,7 @@ public sealed partial class Plugin
             else compactHeight = ImGui.GetWindowSize().Y;
             if (live)
             {
-                // Keep the action row anchored while the solver recalculates.
-                if (ImGui.BeginChild("##header", new Vector2(0, 3 * ImGui.GetTextLineHeightWithSpacing()), false))
-                {
-                    if (snapshot is { } x) Advice(x.S);
-                    else
-                    {
-                        ImGui.TextDisabled("Waiting for craft data...");
-                        StepReason(null);
-                    }
-                }
-                ImGui.EndChild();
+                Advice();
                 Divider();
             }
             bool action = true;
@@ -377,9 +367,18 @@ public sealed partial class Plugin
         pi.SavePluginConfig(config);
     }
 
-    private void StepReason(Plan? plan)
+    private void Advice()
     {
-        bool stopped = !auto.Running && auto.Message.Length > 0;
+        var plan = pending is { IsCompletedSuccessfully: true } ? pending.Result : null;
+        ImGui.BeginGroup();
+        if (snapshot is { } craft)
+        {
+            var status = pending == null || !pending.IsCompleted ? "Recalculating..." : "No reliable finish found";
+            Pair(plan == null ? status : Solver.Name(plan.Moves[0]), $"Step {craft.S.Step}   ·   {craft.S.Condition}", Gold, Colours[Tone.Streak]);
+        }
+        else ImGui.TextDisabled("Waiting for craft data...");
+        ImGui.EndGroup();
+        if (!ImGui.IsItemHovered()) return;
         string reason = transitioning ? "Finishing previous action" :
             auto.Message.Length > 0 ? auto.Message :
             snapshot == null ? "Reading synthesis" :
@@ -387,27 +386,7 @@ public sealed partial class Plugin
             pending.IsFaulted ? "Solver error" :
             plan == null ? "No reliable finish found" :
             auto.Running ? "Checking action readiness" : "Ready for manual use";
-        var color = stopped || pending?.IsFaulted == true ? Bad : Muted;
-        string line = $"Next step   ·   {reason}";
-        if (ImGui.CalcTextSize(line).X <= Width) ImGui.TextColored(color, line);
-        else
-        {
-            // Reserve a single row even for verbose game messages.
-            string shortText = reason;
-            while (shortText.Length > 1 && ImGui.CalcTextSize(shortText + "...").X > Width)
-                shortText = shortText[..^1];
-            ImGui.TextColored(color, shortText == reason ? reason : shortText + "...");
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip(reason);
-        }
-    }
-
-    private void Advice(State s)
-    {
-        var plan = pending is { IsCompletedSuccessfully: true } ? pending.Result : null;
-        var status = pending == null || !pending.IsCompleted ? "Recalculating..." : "No reliable finish found";
-        Pair(plan == null ? status : Solver.Name(plan.Moves[0]), $"Step {s.Step}   ·   {s.Condition}", Gold, Colours[Tone.Streak]);
-        StepReason(plan);
-        Pair($"{s.Cp} CP   ·   {s.D} durability", $"Inner Quiet {s.IQ}", Muted, Muted);
+        ImGui.SetTooltip(reason);
     }
 
     private void Forecast(RecipeStats r, State s)

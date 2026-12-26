@@ -147,7 +147,6 @@ public sealed partial class Plugin
                 Pair("Craft Pivot", "Step 18", edit[Tone.Heading], edit[Tone.Streak]);
                 ImGui.Spacing();
                 Pair("Byregot's Blessing", "Good", edit[Tone.Reward], edit[Tone.Met]);
-                Pair("241 CP   ·   35 durability", "IQ 10", edit[Tone.Muted], edit[Tone.Muted]);
                 Divider();
                 Button("Start Auto##preview");
                 ImGui.SameLine();
