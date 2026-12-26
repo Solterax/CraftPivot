@@ -12,48 +12,7 @@ public sealed unsafe partial class Plugin
     private uint FindAction(uint job, Move move)
     {
         if (jobActions.TryGetValue((job, move), out var cached)) return cached;
-        uint id = move switch
-        {
-            Move.Basic => 100001,
-            Move.Careful => 100203,
-            Move.Groundwork => 100403,
-            Move.PrudentSynth => 100427,
-            Move.Intensive => 100315,
-            Move.Muscle => 100379,
-            Move.Rapid => 100363,
-            Move.Reflect => 100387,
-            Move.Touch => 100002,
-            Move.Standard => 100004,
-            Move.Advanced => 100411,
-            Move.Refined => 100443,
-            Move.Precise => 100128,
-            Move.Prep => 100299,
-            Move.Prudent => 100227,
-            Move.Finesse => 100435,
-            Move.Blessing => 100339,
-            Move.Delicate => 100323,
-            Move.Hasty => 100355,
-            Move.Daring => 100451,
-            Move.Innovation => 19004,
-            Move.Strides => 260,
-            Move.Veneration => 19297,
-            Move.Mend => 100003,
-            Move.FullMend => 100467,
-            Move.Manipulation => 4574,
-            Move.Waste => 4631,
-            Move.WasteII => 4639,
-            Move.Observe => 100010,
-            Move.Perfection => 100475,
-            Move.Steady => 46843,
-            Move.Miracle => 41269,
-            Move.Tricks => 100371,
-            Move.Eye => 100283,
-            Move.CarefulObservation => 100395,
-            Move.HeartAndSoul => 100419,
-            Move.QuickInnovation => 100459,
-            Move.FinalAppraisal => 19012,
-            _ => 0
-        };
+        uint id = Solver.ActionId(move);
         if (id == 0 || move is Move.Steady or Move.Miracle || job == 8) return id;
         if (id >= 100000)
         {

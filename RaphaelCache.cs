@@ -17,7 +17,7 @@ sealed class RaphaelCache(string directory)
         if (rotation.Moves.Length is < 1 or > 128 ||
             rotation.Moves.Any(m => (int)m < 1 || (int)m > Solver.Skills.Length)) return false;
         var r = rotation.Input.Stats;
-        var first = new State(1, 0, rotation.Input.Initial, r.Durability, r.MaxCp, CanFree: r.Level >= 100);
+        var first = new State(1, 0, rotation.Input.Initial, r.Durability, r.MaxCp, CanFree: Solver.Unlocked(Move.Perfection, r.Level));
         var result = rotation.Replay(r, first);
         return result.Error == null && result.Steps == rotation.Moves.Length;
     }

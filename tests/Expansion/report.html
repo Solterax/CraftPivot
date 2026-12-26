@@ -1,0 +1,164 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Craft Pivot | Expert crafting comparison</title><style>*{box-sizing:border-box}
+:root{--ink:#152c3b;--faint:#526779;--line:#d7e1e6;--p:#00674d;--a:#1657a5;--pg:#e4f6ed;--ab:#e8f1ff;--paper:#fff}
+body{margin:0;background:#f2f6f7;color:var(--ink);font:15px/1.45 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1220px,95vw);margin:24px auto 42px}
+header{background:#122d40;border-radius:17px;padding:24px 28px;color:white}
+h1,h2,p{margin:0}h1{font-size:clamp(28px,4vw,43px);line-height:1.13;letter-spacing:-.04em;margin:8px 0}
+h2{font-size:22px;letter-spacing:-.025em}
+header p{color:#d5e5ee}.kicker{color:#90e0bf;font-weight:700;font-size:12px;letter-spacing:.14em;text-transform:uppercase}
+nav,.heading,.key{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+nav,.heading{margin:24px 0 11px;justify-content:space-between}
+button,select{font:inherit;color:inherit;cursor:pointer}
+select,.reset{background:white;border:1px solid #adbdc5;border-radius:7px;padding:7px 10px;max-width:100%}
+button:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #c47800}
+.reset:disabled{opacity:.52;cursor:default}
+.small,.note,footer{font-size:13px;color:var(--faint)}.note{margin:10px 0}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:14px}
+.card,.sheet,details{border-radius:11px;background:var(--paper);border:1px solid var(--line);overflow:auto}
+.card{padding:15px 20px}
+.Pivot{color:var(--p)}.Artisan{color:var(--a)}.tie{color:var(--faint)}
+.card strong{font-size:33px;line-height:1.3;letter-spacing:-.03em;display:block}
+meter{width:100%;height:13px;appearance:none;border:0;background:#e6edf0;border-radius:10px;margin:6px 0}
+meter::-webkit-meter-bar{background:#e6edf0;border:none}meter::-webkit-meter-optimum-value{background:currentColor;border-radius:10px}meter::-moz-meter-bar{background:currentColor}
+table{width:100%;border-spacing:0;border-collapse:collapse;font-size:14px;text-align:right;white-space:nowrap}
+th,td{padding:8px 15px;border-bottom:1px solid #e8edef}
+tbody tr:last-child>*{border-bottom:0}
+thead th{background:#e5edf1;font-size:13px;padding-block:10px}
+th:first-child{text-align:left}
+tbody th{font-weight:500}
+tbody tr:hover>*{background:#f4f9fa}
+.badge{font-size:12px;display:inline-block;text-align:center;border-radius:12px;min-width:72px;background:#edf2f4;padding:2px 9px;font-weight:650}
+.badge.Pivot{background:var(--pg)}.badge.Artisan{background:var(--ab)}
+strong.Pivot,strong.Artisan{font-weight:700}
+thead button,.pick{padding:0;border:0;background:none;font-weight:inherit}
+thead button:hover,.pick:hover{text-decoration:underline}
+.pick{font-weight:600}.pick::after{content:" ↗";color:#778fa1}
+[aria-sort=ascending] button::after{content:" ↑"}[aria-sort=descending] button::after{content:" ↓"}
+.selected>*{background:#e5f2ee}
+.split{border-left:1px solid var(--line)}
+#comparison td{min-width:105px}#comparison thead th{padding-top:7px;padding-bottom:7px}
+#comparison td,#comparison th{padding-inline:10px}
+details{margin-top:20px;padding:15px 18px;font-size:14px}
+summary{font-weight:650;cursor:pointer}details p{max-width:105ch;margin-top:8px}
+footer{margin-top:16px}
+@media(max-width:750px){
+main{margin-top:10px}header{padding:19px}
+.cards{grid-template-columns:repeat(2,1fr);gap:8px}.card{padding:12px}.card:last-child{grid-column:span 2}
+.card strong{font-size:26px}.card b{font-size:13px}
+th,td{padding:8px}table{font-size:13px}.key{gap:7px}nav{margin-top:16px}select{max-width:70vw}
+}
+@media print{
+@page{size:landscape;margin:10mm}
+main{width:100%;margin:0}header{color:var(--ink);padding:0}header p,.kicker{color:var(--faint)}
+h1{font-size:28px}.sheet{overflow:visible}table,thead th,.badge{font-size:10px}
+#comparison td{min-width:0}th,td{padding:4px}nav,.heading{margin:10px 0}
+.heading{break-before:page}.reset,meter,.pick::after{display:none}.card strong{font-size:22px}
+details{margin:9px 0;padding:9px;font-size:11px}
+}
+.v0{color:#714792}.v1{color:var(--p)}.v2{color:var(--a)}
+.badge.v0{background:#f1eafb}.badge.v1{background:var(--pg)}.badge.v2{background:var(--ab)}
+.card{border-top:4px solid currentColor}.card strong{margin-top:5px}.card b{display:block}
+#comparison td{min-width:0}#comparison th:first-child{position:sticky;left:0;background:#f7fafb}
+#comparison .selected th{background:#e5f2ee}#comparison th:first-child{text-align:left}
+.small{display:block}.heading{align-items:flex-end}td strong{font-weight:750}
+@media(max-width:750px){.cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.card:last-child{grid-column:auto}.card{padding:9px 5px}.card strong{font-size:clamp(16px,4.6vw,23px)}.card .small{font-size:11px;overflow-wrap:anywhere}.card b{font-size:12px;min-height:34px}}
+#export{border:1px solid #90e0bf;color:#122d40;background:#90e0bf;padding:8px 14px;border-radius:8px;font-weight:650;float:right;margin:4px 0 12px 15px}
+#export:hover{background:#b4f4d6}
+@media(max-width:720px){#export{float:none;margin:0 0 14px}}
+@media print{#export{display:none}}
+</style></head>
+<body><main><header><button id="export" type="button" title="Save one interactive HTML file with all recipes and samples for offline use">Download HTML</button><div class="kicker">Final Fantasy XIV &nbsp; / &nbsp; Expert crafting</div>
+<h1>Craft Pivot vs Artisan</h1><p>@@caption@@</p></header>
+<nav id="focus"><h2 id="title" tabindex="-1">All recipes</h2>
+<div class="key"><label for="view">Recipe</label><select id="view"></select><button class="reset" id="reset">All recipes</button></div></nav>
+<div class="cards" id="cards" aria-live="polite"></div>
+<div class="sheet" tabindex="0" role="region" aria-label="Metrics by solver"><table><thead><tr id="labels"></tr></thead><tbody id="metrics"></tbody></table></div>
+<p class="note">¹ Total steps or delineations across all attempts divided by successful crafts. Costs include failed attempts.</p>
+<p class="note" id="savings"></p>
+<p class="note" id="charges"></p>
+<div class="heading"><div><h2>Recipe comparison</h2><p class="small">Choose a recipe for all ten metrics. Click a heading to sort.</p></div>
+<div class="key"><label for="metric">Metric</label><select id="metric"></select></div></div>
+<div class="sheet" tabindex="0" role="region" aria-label="Recipe results"><table id="comparison"><thead><tr id="heads"></tr></thead><tbody id="recipes"></tbody></table></div>
+<p class="note">Gaps compare the current version with each alternative in the selected metric. Percentage gaps use percentage points. Bold indicates the best value, including ties.</p>
+<details open><summary>Test conditions and limitations</summary>
+<p>@@details@@</p>
+<p>Each solver uses the same fixed input, condition draws and action seeds. Internal lookahead may vary. Precrafts reserve the last duty charge. Success requires full progress and the recipe minimum. Averages include failed attempts.</p>
+<p>Profiles are ranked by relative progress, required quality and durability. New condition sets use provisional odds. The benchmark models known abilities and excludes mission time limits and latency.</p>
+</details>
+<footer>Craft Pivot · Unpublished comparison</footer></main>
+<script>
+const [names,versions,samples]=@@data@@;
+const fields=[
+ ['Success rate','success','pct'],['Maximum quality rate','max','pct'],
+ ['Successful crafts','success','int'],['Failed or stalled','failed','int',true],
+ ['Average quality','quality','int'],['Average steps','steps','avg',true],
+ ['Steps per successful craft¹','stepsPerWin','avg',true],['Average delineations','items','item',true],
+ ['Delineations per successful craft¹','itemsPerWin','item',true],['Crafts using no delineations','free','pct']
+];
+const int=v=>v.toLocaleString('en-US',{maximumFractionDigits:0});
+function fmt(r,key,style){
+ const val=r[key];
+ if(val===null)return 'N/A';
+ if(style==='pct')return (100*val/r.n).toFixed(2)+'%';
+ if(style==='int')return int(val);
+ return val.toFixed(style==='item'?3:2);
+}
+const el=id=>document.getElementById(id);
+const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+let data=samples[0],focus=0,metric=5,sort=4,dir=-1;
+function rowInfo(r,f){
+ const [title,key,style,lower]=f;
+ const a=r.values.map(x=>!x||x[key]===null?NaN:style==='pct'?100*x[key]/x.n:x[key]);
+ const best=(lower?Math.min:Math.max)(...a.filter(Number.isFinite));
+ const leaders=a.map((x,i)=>x===best?i:-1).filter(i=>i>=0);
+ const cells=r.values.map((v,i)=>{
+ if(!v)return "<td>Unavailable</td>";
+ const text=fmt(v,key,style);
+ return '<td>'+(a[i]===best?'<strong class="v'+i+'">'+text+'</strong>':text)+'</td>';
+ }).join('');
+ const gaps=[a[1]-a[0],a[1]-a[2]];
+ const delta=x=>!Number.isFinite(x)?"N/A":(x>0?'+':'')+x.toFixed(style==='item'?3:style==='int'&&!key.includes('quality')?0:2)+(style==='pct'?' pp':'');
+ const label=leaders.length===0?'N/A':leaders.length===3?'Tie':leaders.map(i=>names[i]).join(' / ');
+ return {cells,order:[r.recipe,...a,...gaps],diff:gaps.map(x=>'<td>'+delta(x)+'</td>').join(''),winner:'<td><span class="badge '+(leaders.length===1?'v'+leaders[0]:'tie')+'">'+label+'</span></td>'};
+}
+function render(){
+ const r=data.find(x=>x.id===focus);
+ el('title').textContent=focus?r.recipe+' · #'+r.id:'All recipes';
+ el('view').value=String(focus);el('reset').disabled=!focus;
+ el('cards').innerHTML=r.values.map((v,i)=>!v?'<section class="card">Artisan · unavailable</section>':'<section class="card v'+i+'"><b>'+names[i]+'</b><span class="small">'+esc(versions[i])+'</span><strong>'+fmt(v,'success','pct')+'</strong><meter value="'+v.success+'" max="'+v.n+'" aria-label="'+names[i]+' success"></meter><span class="small">'+int(v.success)+' of '+int(v.n)+' successful</span></section>').join('');
+ el('metrics').innerHTML=fields.map(f=>{const x=rowInfo(r,f);return '<tr><th scope="row">'+f[0]+'</th>'+x.cells+x.winner+'</tr>'}).join('');
+ el('savings').textContent=(r.estimated?'Provisional condition estimates · ':'')+'Change from previous Pivot · '+r.delta.toFixed(2)+' steps per attempt · '+r.gained+' failures recovered · '+r.lost+' prior successes lost';
+ const charges=r.values.map(v=>!v?'Unavailable':v.miracle.toFixed(3)+' Material Miracle and '+v.steady.toFixed(3)+' Stellar Steady Hand');
+ el('charges').textContent='Duty uses per attempt · '+(new Set(charges).size===1?charges[0]+' for each solver':charges.map((x,i)=>names[i]+' '+x).join(' · '));
+ renderList();
+}
+function renderList(){
+ const rows=data.slice(1).map(r=>({r,...rowInfo(r,fields[metric])}));
+ rows.sort((a,b)=>dir*(sort===0?a.r.recipe.localeCompare(b.r.recipe):a.order[sort]-b.order[sort])||a.r.recipe.localeCompare(b.r.recipe));
+ el('heads').innerHTML=['Recipe',...names,'Change vs previous','Gap vs Artisan'].map((n,i)=>'<th aria-sort="'+(i===sort?(dir<0?'descending':'ascending'):'none')+'"><button class="v'+(i-1)+'" data-sort="'+i+'">'+n+'</button></th>').join('');
+ el('recipes').innerHTML=rows.map(({r,cells,diff})=>'<tr'+(r.id===focus?' class="selected"':'')+'><th scope="row"><button class="pick" data-id="'+r.id+'">'+esc(r.recipe)+'</button></th>'+cells+diff+'</tr>').join('');
+}
+el('export').onclick=()=>{
+ const page=document.documentElement.cloneNode(true);
+ for(const id of ['view','metric','cards','labels','metrics','savings','charges','heads','recipes'])page.querySelector('#'+id).replaceChildren();
+ const blob=new Blob(['<!doctype html>\n',page.outerHTML],{type:'text/html;charset=utf-8'});
+ const link=document.createElement('a');
+ link.href=URL.createObjectURL(blob);
+ link.download='Craft-Pivot-vs-Artisan.html';
+ document.body.append(link);
+ link.click();
+ link.remove();
+ setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+};
+el('labels').innerHTML='<th>Metric</th>'+names.map((n,i)=>'<th class="v'+i+'">'+n+'</th>').join('')+'<th>Winner</th>';
+el('view').innerHTML=data.map(r=>'<option value="'+r.id+'">'+esc(r.id?r.recipe:'All recipes')+'</option>').join('');
+el('metric').innerHTML=fields.map((f,i)=>'<option value="'+i+'">'+f[0]+'</option>').join('');
+
+el('view').onchange=e=>{focus=+e.target.value;render()};
+el('metric').value='5';el('metric').onchange=e=>{metric=+e.target.value;renderList()};
+el('reset').onclick=()=>{focus=0;render()};
+el('heads').onclick=e=>{const b=e.target.closest('button[data-sort]');if(!b)return;const k=+b.dataset.sort;dir=k===sort?-dir:k===0?1:-1;sort=k;renderList()};
+el('recipes').onclick=e=>{const b=e.target.closest('button[data-id]');if(!b)return;focus=+b.dataset.id;render();el('title').focus();el('focus').scrollIntoView({block:'start'})};
+render();
+</script></body></html>

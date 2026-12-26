@@ -30,7 +30,7 @@ public sealed unsafe partial class Plugin
 
     private Specialist Availability(uint job, int level, InventoryManager* inv, ActionManager* am, State s)
     {
-        if (inv == null || level < 55) return default;
+        if (inv == null || !Solver.Unlocked(Move.CarefulObservation, level)) return default;
         var slot = inv->GetInventorySlot(InventoryType.EquippedItems, 13);
         if (slot == null || slot->ItemId == 0) return default;
         int stock = inv->GetInventoryItemCount(28724);
@@ -40,8 +40,8 @@ public sealed unsafe partial class Plugin
             uint id = FindAction(job, m);
             return id != 0 && am->GetActionStatus(ActionType.CraftAction, id) == 0;
         }
-        return new(stock, Ready(Move.CarefulObservation), level >= 86 && !s.Heart && Ready(Move.HeartAndSoul),
-            level >= 96 && s.Inn == 0 && Ready(Move.QuickInnovation));
+        return new(stock, Ready(Move.CarefulObservation), Solver.Unlocked(Move.HeartAndSoul, level) && !s.Heart && Ready(Move.HeartAndSoul),
+            Solver.Unlocked(Move.QuickInnovation, level) && s.Inn == 0 && Ready(Move.QuickInnovation));
     }
 
     private void Statistics()
@@ -113,6 +113,15 @@ public sealed unsafe partial class Plugin
         var odds = book.Read(selected, mode, from, wholeSet, config.Learn);
         Divider();
         Pair($"{odds.Samples:N0} observations", $"{odds.OtherSamples:N0} from related recipes", Gold, Muted);
+        if (!odds.Forced && mode is 0 or 3 && ConditionBook.EstimatedSet(selected))
+        {
+            Pair("New condition set", ConditionBook.Confidence(odds, config.Learn), Muted, Gold);
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Starts with equal weights for supported random conditions.\n" +
+                    "Sample size includes up to 100 related rolls. Below 100 is low,\n" +
+                    "100 to 499 is growing and 500 or more is established.\n" +
+                    "These labels describe sample size, not guaranteed accuracy.");
+        }
         if (odds.Forced) ImGui.TextDisabled("Fixed transition. Excluded from random odds.");
         else if (!config.Learn) ImGui.TextDisabled("Learning paused. The planner uses starting estimates.");
         else ImGui.TextDisabled("Starting estimates carry the weight of 100 samples.");

@@ -94,6 +94,14 @@ Enable **Use Crafter's Delineations** in `/craftpivot` to allow specialist advic
 
 Each activation spends one delineation. With the appropriate soul crystal, inventory and game availability, the planner can consider Careful Observation up to three times, Heart and Soul once and Quick Innovation once per synthesis. A craft can spend up to five. It compares a paid option to the current projected finish and skips spending if the target is already forecast. Auto waits for inventory confirmation and any applicable buff. Specialist follow-ups are recalculated after activation.
 
+## Preparing for game updates
+
+The crafting log, simulations and live planner use the recipe table's own level ceiling for variable recipes. The action registry in Solver.cs keeps reference IDs, levels, potency upgrades, costs and timing together. New actions and effects still require implementation and verification.
+
+In **Statistics > Conditions**, a new combination of known conditions starts with equal weights for allowed random outcomes. The confidence label describes sample size. It includes up to 100 related rolls, with thresholds at 100 and 500. Unknown condition bits block automatic starts, planning and simulations until the plugin supports their effects.
+
+The [developer regression check](tests/Expansion/README.md) discovers expert profiles in the installed game data. It runs outside the game.
+
 ## Expert recipes
 
 On expert recipes that exclude Pliant, such as Oizys Essentials, the solver skips speculative waits for discounted repairs. It can still Observe for active Manipulation, combos or finishing conditions. Learned regular steps and Careful Observation rerolls exclude impossible Pliant records. Material Miracle uses its separate condition distribution.
@@ -194,7 +202,7 @@ The opener aims for 7,182 / 7,200 progress, leaving a free Basic Synthesis finis
 
 Craft Pivot uses a bounded beam search and cannot guarantee an optimal rotation. It explores individual actions up to 55 steps ahead. It compares projected finishes by capped quality, charges saved, action count and remaining resources. It also checks the previous rotation against the new state. Good Omen, Robust and Excellent have explicit follow-ups. Other unknown conditions default to Normal. For example, with 10 Inner Quiet and Great Strides, Good can make an immediate Byregot's Blessing stronger than adding Innovation and losing Good.
 
-The simulator covers common leveling and endgame actions. It tracks active Final Appraisal and can recommend it before a risky expert action that could finish too early. Enhanced Good is estimated from tool level and rarity. Recipe scaling, action highlights, status timing and duty charges depend on the live game client. Verification so far has been offline.
+The simulator covers common leveling and endgame actions. It tracks active Final Appraisal and can recommend it before a risky expert action that could finish too early. Enhanced Good is detected from the 1.75 multiplier in the English main-hand item description. A missing or changed description defaults to ordinary Good. Recipe scaling, action highlights, status timing and duty charges depend on the live game client. Verification so far has been offline.
 
 ## Development
 

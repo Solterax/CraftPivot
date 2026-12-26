@@ -5,5 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
-  <ItemGroup><Compile Remove="IpcSmoke/**/*.cs" /><Compile Include="../Simulation.cs;../Solver.cs;../Expert.cs;../ExpertClose.cs;../ExpertRisk.cs;../ExpertFinish.cs;../Preparation.cs;../Raphael.cs;../RaphaelCache.cs;../ReliableRotation.cs;../Completion.cs;../Resin.cs;../AutoGate.cs;../CraftContext.cs;../Conditions.cs;../Lookahead.cs;../Specialist.cs;../Activity.cs;../GoalBar.cs;../Theme.cs;../SharedTheme.cs" /></ItemGroup>
+  <ItemGroup><Compile Remove="IpcSmoke/**/*.cs;Expansion/**/*.cs" /><Compile Include="../Simulation.cs;../Solver.cs;../Expert.cs;../ExpertClose.cs;../ExpertRisk.cs;../ExpertFinish.cs;../Preparation.cs;../Raphael.cs;../RaphaelCache.cs;../ReliableRotation.cs;../Completion.cs;../Resin.cs;../AutoGate.cs;../CraftContext.cs;../Conditions.cs;../Lookahead.cs;../Specialist.cs;../Activity.cs;../GoalBar.cs;../Theme.cs;../SharedTheme.cs" /></ItemGroup>
+  <Target Name="CheckUpdatedClient" AfterTargets="Build" Condition="Exists('Expansion/local.json') and '$(DesignTimeBuild)' != 'true' and '$(SkipExpansion)' != 'true'">
+    <Exec Command="python Expansion/compare.py --on-update" WorkingDirectory="$(MSBuildProjectDirectory)" />
+  </Target>
 </Project>

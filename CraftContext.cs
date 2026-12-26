@@ -37,6 +37,6 @@ internal readonly record struct MissionActions(int Miracle, int Steady)
     {
         if (mission == 0) return default;
         int Count(uint id) => first == id ? count1 : second == id ? count2 : 0;
-        return new(Count(41269), Count(46843));
+        return new(Count(Solver.ActionId(Move.Miracle)), Count(Solver.ActionId(Move.Steady)));
     }
 }

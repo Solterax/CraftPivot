@@ -23,6 +23,15 @@ record Odds(double[] Initial, int[] Observed, double[] Used, int Samples, int Ot
 sealed class ConditionBook(List<RecipeHistory> history)
 {
     internal static readonly Condition[] All = Enum.GetValues<Condition>();
+    internal static bool Supported(int flags) => (flags & ~((1 << All.Length) - 1)) == 0;
+    internal static bool EstimatedSet(RecipeHistory row) => row.Expert && !ExpertRates.ContainsKey(row.Flags);
+    internal static string Confidence(Odds odds, bool learn)
+    {
+        if (!learn) return "Uncalibrated";
+        int samples = odds.Samples + Math.Min(100, odds.OtherSamples);
+        return samples switch { 0 => "Uncalibrated", < 100 => "Low confidence", < 500 => "Growing sample", _ => "Established sample" };
+    }
+
     private RecipeHistory? last;
     private State prior;
     public int Unsaved { get; private set; }
@@ -129,9 +138,9 @@ sealed class ConditionBook(List<RecipeHistory> history)
                 if (from >= 0 ? f != from : ForcedNext(row, mode, f) >= 0) continue;
                 for (int i = 0; i < 11; i++)
                 {
-                    // A stale buff transition must not introduce Pliant into an
-                    // expert set that excludes it. Miracle has its own distribution.
-                    if (i == (int)Condition.Pliant && row.Expert && mode is 0 or 3 &&
+                    // A stale buff transition must not introduce conditions into an
+                    // expert set that excludes them. Miracle has its own distribution.
+                    if (row.Expert && mode is 0 or 3 && forced < 0 &&
                         (row.Flags & (1 << i)) == 0) continue;
                     dest[i] += matrix[11 * f + i];
                 }

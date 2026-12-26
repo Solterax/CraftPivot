@@ -53,7 +53,7 @@ internal static class Simulation
     {
         var recipe = input.Recipe;
         var r = recipe.Stats with { Target = input.Target };
-        var s = new State(1, 0, recipe.Initial, r.Durability, r.MaxCp, CanFree: r.Level >= 100,
+        var s = new State(1, 0, recipe.Initial, r.Durability, r.MaxCp, CanFree: Solver.Unlocked(Move.Perfection, r.Level),
             Miracles: input.Miracles, Charges: input.Charges);
         var random = new Random(seed);
         var actions = new Random(seed ^ 0x3769a234);
@@ -67,8 +67,8 @@ internal static class Simulation
         {
             token.ThrowIfCancellationRequested();
             if (input.SpecialistEnabled)
-                s.Special = new(input.Stock - heart - quick - observations, observations < 3 && r.Level >= 55,
-                    heart == 0 && !s.Heart && r.Level >= 86, quick == 0 && s.Inn == 0 && r.Level >= 96, 3 - observations);
+                s.Special = new(input.Stock - heart - quick - observations, observations < 3 && Solver.Unlocked(Move.CarefulObservation, r.Level),
+                    heart == 0 && !s.Heart && Solver.Unlocked(Move.HeartAndSoul, r.Level), quick == 0 && s.Inn == 0 && Solver.Unlocked(Move.QuickInnovation, r.Level), 3 - observations);
             int c = (int)s.Condition;
             var rates = input.Rates[s.MiracleActive ? 1 : 0];
             var rerolls = input.Rates[s.MiracleActive ? 4 : 3];

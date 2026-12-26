@@ -2,8 +2,25 @@ namespace CraftPivot;
 
 enum Condition { Normal, Good, Excellent, Poor, Centered, Sturdy, Pliant, Malleable, Primed, GoodOmen, Robust }
 enum Move { None, Basic, Careful, Groundwork, PrudentSynth, Intensive, Muscle, Rapid, Reflect, Touch, Standard, Advanced, Refined, Precise, Prep, Prudent, Finesse, Blessing, Delicate, Hasty, Daring, Innovation, Strides, Veneration, Mend, FullMend, Manipulation, Waste, WasteII, Observe, Perfection, Steady, Miracle, Tricks, Eye, CarefulObservation, HeartAndSoul, QuickInnovation, FinalAppraisal }
-readonly record struct Skill(Move Id, string Name, int Level, int Cp, int Dur = 0, int Progress = 0, int Quality = 0);
+readonly record struct Skill(Move Id, string Name, int Level, int Cp, int Dur = 0, int Progress = 0, int Quality = 0,
+    uint ActionId = 0, int Seconds = 3, int Upgrade = 0, int BeforeUpgrade = 0)
+{
+    internal int ProgressAt(int level) => level < Upgrade ? BeforeUpgrade : Progress;
+}
 readonly record struct RecipeStats(int Level, int BaseP, int BaseQ, int Goal, int Target, int Durability, int MaxCp, bool EnhancedGood, bool Manip, bool Eye = false);
+static class RecipeRules
+{
+    internal static bool Scales(bool variable, int playerLevel, int recipeLevel) =>
+        variable && playerLevel > 0 && playerLevel < recipeLevel;
+
+    internal static int BaseGain(int stat, int divider, int offset, int modifier, int level, int recipeLevel) =>
+        divider <= 0 ? 0 : (int)((stat * 10.0 / divider + offset) * (level <= recipeLevel ? modifier / 100.0 : 1));
+
+    // The effect is in the English item text. Rarity and equip level also match replicas.
+    internal static bool EnhancedGood(string description) =>
+        description.Contains("1.75 times higher than normal when material condition is Good", StringComparison.OrdinalIgnoreCase);
+}
+
 record struct State(int Step, int P, int Q, int D, int Cp, Condition Condition = Condition.Normal,
     int IQ = 0, Move Combo = Move.None, int Inn = 0, int GS = 0, int Ven = 0, int MM = 0,
     int Waste = 0, int Manip = 0, int Appraisal = 0, bool Free = false, bool CanFree = false,
@@ -13,27 +30,50 @@ record Plan(Move[] Moves, State End, string? Alternative = null, bool FromRaphae
 static class Solver
 {
     internal static readonly Skill[] Skills = [
-        new(Move.Basic,"Basic Synthesis",1,0,10,120), new(Move.Careful,"Careful Synthesis",62,7,10,180),
-        new(Move.Groundwork,"Groundwork",72,18,20,360), new(Move.PrudentSynth,"Prudent Synthesis",88,18,5,180),
-        new(Move.Intensive,"Intensive Synthesis",78,6,10,400), new(Move.Muscle,"Muscle Memory",54,6,10,300),
-        new(Move.Rapid,"Rapid Synthesis",9,0,10,500), new(Move.Reflect,"Reflect",69,6,10,0,300),
-        new(Move.Touch,"Basic Touch",5,18,10,0,100), new(Move.Standard,"Standard Touch",18,32,10,0,125),
-        new(Move.Advanced,"Advanced Touch",68,46,10,0,150), new(Move.Refined,"Refined Touch",92,24,10,0,100),
-        new(Move.Precise,"Precise Touch",53,18,10,0,150), new(Move.Prep,"Preparatory Touch",71,40,20,0,200),
-        new(Move.Prudent,"Prudent Touch",66,25,5,0,100), new(Move.Finesse,"Trained Finesse",90,32,0,0,100),
-        new(Move.Blessing,"Byregot's Blessing",50,24,10,0,100), new(Move.Delicate,"Delicate Synthesis",76,32,10,150,100),
-        new(Move.Hasty,"Hasty Touch",9,0,10,0,100), new(Move.Daring,"Daring Touch",96,0,10,0,150),
-        new(Move.Innovation,"Innovation",26,18), new(Move.Strides,"Great Strides",21,32),
-        new(Move.Veneration,"Veneration",15,18), new(Move.Mend,"Master's Mend",7,88),
-        new(Move.FullMend,"Immaculate Mend",98,112), new(Move.Manipulation,"Manipulation",65,96),
-        new(Move.Waste,"Waste Not",15,56), new(Move.WasteII,"Waste Not II",47,98),
-        new(Move.Observe,"Observe",13,7), new(Move.Perfection,"Trained Perfection",100,0),
-        new(Move.Steady,"Stellar Steady Hand",90,0), new(Move.Miracle,"Material Miracle",90,0),
-        new(Move.Tricks,"Tricks of the Trade",13,0), new(Move.Eye,"Trained Eye",80,250),
-        new(Move.CarefulObservation,"Careful Observation",55,0), new(Move.HeartAndSoul,"Heart and Soul",86,0),
-        new(Move.QuickInnovation,"Quick Innovation",96,0), new(Move.FinalAppraisal,"Final Appraisal",42,1)
+        new(Move.Basic,"Basic Synthesis",1,0,10,120, ActionId: 100001, Upgrade: 31, BeforeUpgrade: 100),
+        new(Move.Careful,"Careful Synthesis",62,7,10,180, ActionId: 100203, Upgrade: 82, BeforeUpgrade: 150),
+        new(Move.Groundwork,"Groundwork",72,18,20,360, ActionId: 100403, Upgrade: 86, BeforeUpgrade: 300),
+        new(Move.PrudentSynth,"Prudent Synthesis",88,18,5,180, ActionId: 100427),
+        new(Move.Intensive,"Intensive Synthesis",78,6,10,400, ActionId: 100315),
+        new(Move.Muscle,"Muscle Memory",54,6,10,300, ActionId: 100379),
+        new(Move.Rapid,"Rapid Synthesis",9,0,10,500, ActionId: 100363, Upgrade: 63, BeforeUpgrade: 250),
+        new(Move.Reflect,"Reflect",69,6,10,0,300, ActionId: 100387),
+        new(Move.Touch,"Basic Touch",5,18,10,0,100, ActionId: 100002),
+        new(Move.Standard,"Standard Touch",18,32,10,0,125, ActionId: 100004),
+        new(Move.Advanced,"Advanced Touch",68,46,10,0,150, ActionId: 100411),
+        new(Move.Refined,"Refined Touch",92,24,10,0,100, ActionId: 100443),
+        new(Move.Precise,"Precise Touch",53,18,10,0,150, ActionId: 100128),
+        new(Move.Prep,"Preparatory Touch",71,40,20,0,200, ActionId: 100299),
+        new(Move.Prudent,"Prudent Touch",66,25,5,0,100, ActionId: 100227),
+        new(Move.Finesse,"Trained Finesse",90,32,0,0,100, ActionId: 100435),
+        new(Move.Blessing,"Byregot's Blessing",50,24,10,0,100, ActionId: 100339),
+        new(Move.Delicate,"Delicate Synthesis",76,32,10,150,100, ActionId: 100323, Upgrade: 94, BeforeUpgrade: 100),
+        new(Move.Hasty,"Hasty Touch",9,0,10,0,100, ActionId: 100355),
+        new(Move.Daring,"Daring Touch",96,0,10,0,150, ActionId: 100451),
+        new(Move.Innovation,"Innovation",26,18, ActionId: 19004, Seconds: 2),
+        new(Move.Strides,"Great Strides",21,32, ActionId: 260, Seconds: 2),
+        new(Move.Veneration,"Veneration",15,18, ActionId: 19297, Seconds: 2),
+        new(Move.Mend,"Master's Mend",7,88, ActionId: 100003),
+        new(Move.FullMend,"Immaculate Mend",98,112, ActionId: 100467),
+        new(Move.Manipulation,"Manipulation",65,96, ActionId: 4574, Seconds: 2),
+        new(Move.Waste,"Waste Not",15,56, ActionId: 4631, Seconds: 2),
+        new(Move.WasteII,"Waste Not II",47,98, ActionId: 4639, Seconds: 2),
+        new(Move.Observe,"Observe",13,7, ActionId: 100010),
+        new(Move.Perfection,"Trained Perfection",100,0, ActionId: 100475),
+        new(Move.Steady,"Stellar Steady Hand",90,0, ActionId: 46843, Seconds: 2),
+        new(Move.Miracle,"Material Miracle",90,0, ActionId: 41269),
+        new(Move.Tricks,"Tricks of the Trade",13,0, ActionId: 100371),
+        new(Move.Eye,"Trained Eye",80,250, ActionId: 100283),
+        new(Move.CarefulObservation,"Careful Observation",55,0, ActionId: 100395),
+        new(Move.HeartAndSoul,"Heart and Soul",86,0, ActionId: 100419),
+        new(Move.QuickInnovation,"Quick Innovation",96,0, ActionId: 100459),
+        new(Move.FinalAppraisal,"Final Appraisal",42,1, ActionId: 19012, Seconds: 2)
     ];
-    public static string Name(Move m) => Skills[(int)m - 1].Name;
+    // IDs use Carpenter as the reference job. FindAction resolves the other jobs.
+    private static Skill Definition(Move m) => Skills[(int)m - 1];
+    internal static uint ActionId(Move m) => m == Move.None ? 0 : Definition(m).ActionId;
+    internal static bool Unlocked(Move m, int level) => m != Move.None && level >= Definition(m).Level;
+    public static string Name(Move m) => Definition(m).Name;
     public static bool Advance(RecipeStats r, State s, Skill a, out State n, bool replay = false)
     {
         n = s;
@@ -74,15 +114,8 @@ static class Solver
         if (c is Condition.Sturdy or Condition.Robust) d = (d + 1) / 2;
         if (a.Dur > 0) n.Free = false;
         if (m == Move.Perfection) { n.CanFree = false; n.Free = true; }
-        int p = m switch
-        {
-            Move.Basic when r.Level < 31 => 100,
-            Move.Careful when r.Level < 82 => 150,
-            Move.Groundwork => (r.Level < 86 ? 300 : 360) / (s.D < d ? 2 : 1),
-            Move.Delicate when r.Level < 94 => 100,
-            Move.Rapid when r.Level < 63 => 250,
-            _ => a.Progress
-        };
+        int p = a.ProgressAt(r.Level);
+        if (m == Move.Groundwork && s.D < d) p /= 2;
         int q = m == Move.Blessing ? 100 + s.IQ * 20 : a.Quality;
         if (!replay && q > 0 && s.Q >= r.Target && p == 0) return false;
         int bonus = c == Condition.Primed ? 2 : 0;
@@ -112,7 +145,7 @@ static class Solver
         n.Manip = m == Move.Manipulation ? 8 + bonus : Tick(s.Manip);
         n.Steady = m == Move.Steady ? 3 : Tick(s.Steady);
         if (m == Move.Steady) { n.Charges--; n.DutyUsed = true; }
-        n.Expedience = m == Move.Hasty && r.Level >= 96;
+        n.Expedience = m == Move.Hasty && Unlocked(Move.Daring, r.Level);
         if (!good && m is Move.Precise or Move.Intensive or Move.Tricks) n.Heart = false;
         n.Combo = m is Move.Touch or Move.Observe or Move.Standard ? m : Move.None;
         n.Condition = c switch

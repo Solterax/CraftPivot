@@ -6,8 +6,7 @@ namespace CraftPivot;
 static class Timing
 {
     internal static readonly string[] Modes = ["Fastest", "Custom interval", "Macro timing"];
-    internal static int Seconds(Move move) => move is Move.Waste or Move.WasteII or Move.Veneration
-        or Move.Strides or Move.Innovation or Move.Manipulation or Move.Steady or Move.FinalAppraisal ? 2 : 3;
+    internal static int Seconds(Move move) => move == Move.None ? 3 : Solver.Skills[(int)move - 1].Seconds;
     internal static int Delay(Move move, int mode, int ms) => mode switch
     {
         1 => Math.Clamp(ms, 0, 10000),
@@ -86,7 +85,7 @@ record Raphael(MacroInput Input, Move[] Moves)
         var standard = await Solve(exe, input, false, token).ConfigureAwait(false);
         if (!preferReliable || input.Expert) return standard;
         var r = input.Stats;
-        State first = new(1, 0, input.Initial, r.Durability, r.MaxCp, CanFree: r.Level >= 100);
+        State first = new(1, 0, input.Initial, r.Durability, r.MaxCp, CanFree: Solver.Unlocked(Move.Perfection, r.Level));
         if (standard.Replay(r, first).End.Q < r.Target ||
             ReliableRotation.Check(standard, input.Id, r, first, 15, false, token) != null) return standard;
         // A Normal-only cap can fail on Poor. Ask the CLI for an alternative,

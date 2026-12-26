@@ -158,6 +158,12 @@ public sealed unsafe partial class Plugin
         prepRecipe = recipe.Id;
         prepError = null;
         if (objects.LocalPlayer is not { } player) return;
+        if (!data.GetExcelSheet<Recipe>().TryGetRow(recipe.Id, out var row) ||
+            !ConditionBook.Supported(RecipeTable(row, player.Level).ConditionsFlag))
+        {
+            prepError = "Recipe or condition unavailable. Check for a Craft Pivot update.";
+            return;
+        }
         var food = config.UseSupplies ? LookupSupply(config.Food) : null;
         var medicine = config.UseSupplies ? LookupSupply(config.Medicine) : null;
         if (config.UseSupplies && (food?.Status != 48 || medicine?.Status != 49))

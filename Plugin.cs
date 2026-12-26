@@ -115,7 +115,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     {
         if (ids.TryGetValue(job, out var found)) return found;
         var sheet = data.GetExcelSheet<CraftAction>();
-        uint[] rows = [100004, 100411, 100475];
+        uint[] rows = [Solver.ActionId(Move.Standard), Solver.ActionId(Move.Advanced), Solver.ActionId(Move.Perfection)];
         var names = rows.Select(id => sheet.GetRow(id).Name.ToString()).ToArray();
         var result = new uint[3];
         foreach (var row in sheet)
@@ -160,7 +160,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         var v = ui->AtkValues;
         int step = v[15].Int;
         uint id = note->CraftingRecipeId != 0 ? note->CraftingRecipeId : note->ActiveCraftRecipeId;
-        if (id == 0 || step < 1 || v[12].Int is < 0 or > 10 ||
+        if (id == 0 || step < 1 ||
             !data.GetExcelSheet<Recipe>().TryGetRow(id, out var recipe)) return null;
         if (recipeId != id || step < lastStep)
         {
@@ -178,9 +178,14 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
             miracles.Reset(); steady.Reset();
         }
         lastStep = step;
-        var table = recipe.RecipeLevelTable.Value;
         int level = player.Level;
-        if (recipe.Number == 0 && level < 100) table = data.GetExcelSheet<RecipeLevelTable>().First(t => t.ClassJobLevel == level);
+        var table = RecipeTable(recipe, level);
+        if (!ConditionBook.Supported(table.ConditionsFlag) || (uint)v[12].Int >= ConditionBook.All.Length)
+        {
+            CancelPreparation("Unsupported crafting condition. Batch stopped.");
+            auto.Stop("New crafting condition. Update Craft Pivot before using Auto.");
+            return null;
+        }
         int goal = table.Difficulty * recipe.DifficultyFactor / 100;
         int quality = (int)((long)table.Quality * recipe.QualityFactor / 100);
         int durability = recipe.RecipeLevelTable.Value.Durability * recipe.DurabilityFactor / 100;
@@ -232,7 +237,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         var actions = Actions(job);
         bool Lit(int i) => actions[i] != 0 && am->IsActionHighlighted(ActionType.CraftAction, actions[i]);
         s.Combo = Lit(0) ? Move.Touch : Lit(1) ? Move.Standard : Move.None;
-        s.CanFree = level >= 100 && !s.Free && actions[2] != 0 && am->GetActionStatus(ActionType.CraftAction, actions[2]) == 0;
+        s.CanFree = Solver.Unlocked(Move.Perfection, level) && !s.Free && actions[2] != 0 && am->GetActionStatus(ActionType.CraftAction, actions[2]) == 0;
         // Record raw changes first. A reserved charge has not been consumed.
         (s.Miracles, s.Charges) = mission.Usable(id,
             miracles.Available(observedMission?.Miracle, config.Miracle),

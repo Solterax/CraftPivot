@@ -48,7 +48,7 @@ public sealed unsafe partial class Plugin
             history.Read(row, m, (int)c, false, config.Learn).Used).ToArray()).ToArray();
         var inv = InventoryManager.Instance();
         var soul = inv == null ? null : inv->GetInventorySlot(InventoryType.EquippedItems, 13);
-        bool specialist = config.Delineations && r.Level >= 55 && soul != null && soul->ItemId != 0;
+        bool specialist = config.Delineations && Solver.Unlocked(Move.CarefulObservation, r.Level) && soul != null && soul->ItemId != 0;
         int stock = specialist ? Math.Min(5, inv->GetInventoryItemCount(28724)) : 0;
         var duty = preview.Cosmic && r.Level >= 90 ? mission : default;
         var available = duty.Usable(input.Id, config.Miracle, config.Steady);

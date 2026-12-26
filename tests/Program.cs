@@ -135,6 +135,7 @@ var low = Solver.Replay(recipe with { Target = 5000 }, stacks, [Blessing, Touch,
 Check(Solver.PreserveStacks(recipe with { Target = 5000 }, stacks, low)!.End.Q > low.End.Q, "hold for stronger finish");
 Check(Solver.PreserveStacks(recipe, stacks, low) == low, "use Blessing when it caps");
 ConditionChecks.Run(Check);
+ExpansionChecks.Run(Check);
 ActivityChecks.Run(Check);
 ContextChecks.Run(Check);
 PreparationChecks.Run(Check);

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <DefineConstants Condition="'$(Previous)' != 'true'">$(DefineConstants);SCAN</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Previous)' != 'true'">
+    <Reference Include="Lumina" HintPath="$(DALAMUD_HOME)/Lumina.dll" />
+    <Reference Include="Lumina.Excel" HintPath="$(DALAMUD_HOME)/Lumina.Excel.dll" />
+  </ItemGroup>
+  <ItemGroup><Compile Include="../../Expert.cs;../../ExpertRisk.cs;../../Simulation.cs;../../Solver.cs;../../ExpertClose.cs;../../ExpertFinish.cs;../../Preparation.cs;../../Raphael.cs;../../RaphaelCache.cs;../../ReliableRotation.cs;../../Completion.cs;../../Resin.cs;../../AutoGate.cs;../../CraftContext.cs;../../Conditions.cs;../../Lookahead.cs;../../Specialist.cs;../../Activity.cs;../../GoalBar.cs;../../Theme.cs;../../SharedTheme.cs" /></ItemGroup>
+</Project>

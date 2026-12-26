@@ -8,14 +8,38 @@ namespace CraftPivot;
 
 public sealed unsafe partial class Plugin
 {
+    private readonly Dictionary<int, RecipeLevelTable> scaledTables = new();
+    private readonly Dictionary<uint, bool> toolEffects = new();
+
+    private RecipeLevelTable RecipeTable(Recipe recipe, int level)
+    {
+        var table = recipe.RecipeLevelTable.Value;
+        // Level-scaled recipes carry their own ceiling. Keep older ceilings after an expansion.
+        if (!RecipeRules.Scales(recipe.Number == 0, level, table.ClassJobLevel)) return table;
+        if (!scaledTables.TryGetValue(level, out var scaled))
+        {
+            scaled = data.GetExcelSheet<RecipeLevelTable>().FirstOrDefault(t => t.ClassJobLevel == level);
+            if (scaled.RowId == 0) throw new InvalidOperationException($"Missing crafting data for level {level}.");
+            scaledTables.Add(level, scaled);
+        }
+        return scaled;
+    }
+
+    private bool EnhancedTool(uint id)
+    {
+        if (id == 0) return false;
+        if (toolEffects.TryGetValue(id, out var cached)) return cached;
+        if (!data.GetExcelSheet<Item>(Dalamud.Game.ClientLanguage.English).TryGetRow(id, out var item)) return false;
+        return toolEffects[id] = RecipeRules.EnhancedGood(item.Description.ToString());
+    }
+
     private RecipeStats Stats(Recipe recipe, RecipeLevelTable table, int level, uint job, PlayerState* ps,
         InventoryManager* inv, int maxCp, int goal, int target, int durability)
     {
-        int Base(int stat, int div, int add, int mod) => (int)((stat * 10.0 / div + add) * (level <= table.ClassJobLevel ? mod / 100.0 : 1));
+        int Base(int stat, int div, int add, int mod) => RecipeRules.BaseGain(stat, div, add, mod, level, table.ClassJobLevel);
 
         var tool = inv == null ? null : inv->GetInventorySlot(InventoryType.EquippedItems, 0);
-        bool enhanced = tool != null && data.GetExcelSheet<Item>().TryGetRow(tool->ItemId, out var item) &&
-            item.LevelEquip is 90 or 100 && item.Rarity >= 4;
+        bool enhanced = tool != null && EnhancedTool(tool->ItemId);
         return new RecipeStats(level, Base(ps->Attributes[70], table.ProgressDivider, 2, table.ProgressModifier),
             Base(ps->Attributes[71], table.QualityDivider, 35, table.QualityModifier), goal, target, durability,
             maxCp, enhanced, QuestManager.IsQuestComplete(Quests[job - 8]), level >= table.ClassJobLevel + 10 && !recipe.IsExpert && recipe.Number != 0);
@@ -118,9 +142,10 @@ public sealed unsafe partial class Plugin
         if (player == null || ps == null || job is < 8 or > 15 ||
             !data.GetExcelSheet<Recipe>().TryGetRow(id, out var recipe) || recipe.CraftType.RowId + 8 != job)
             throw new InvalidOperationException("Equip the crafting job for this recipe first.");
-        var table = recipe.RecipeLevelTable.Value;
         int level = player.Level;
-        if (recipe.Number == 0 && level < 100) table = data.GetExcelSheet<RecipeLevelTable>().First(t => t.ClassJobLevel == level);
+        var table = RecipeTable(recipe, level);
+        if (!ConditionBook.Supported(table.ConditionsFlag))
+            throw new InvalidOperationException("This recipe includes a new condition that needs a solver update.");
         int goal = table.Difficulty * recipe.DifficultyFactor / 100;
         int quality = (int)((long)table.Quality * recipe.QualityFactor / 100);
         int durability = recipe.RecipeLevelTable.Value.Durability * recipe.DurabilityFactor / 100;
@@ -175,7 +200,7 @@ public sealed unsafe partial class Plugin
             pending = null;
         }
         var r = macro.Input.Stats;
-        baseline = macro.Replay(r, new(1, 0, macro.Input.Initial, r.Durability, r.MaxCp, CanFree: r.Level >= 100));
+        baseline = macro.Replay(r, new(1, 0, macro.Input.Initial, r.Durability, r.MaxCp, CanFree: Solver.Unlocked(Move.Perfection, r.Level)));
         expandRotation = true;
         scrollStep = 0;
         if (lastTrace != null) ShowResult(lastTrace);
