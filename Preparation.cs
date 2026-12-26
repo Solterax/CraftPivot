@@ -106,7 +106,12 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
         Message = Switch == null ? "Leaving crafting stance to refresh buffs..." : $"Leaving crafting stance to switch to {Switch.Name}...";
     }
 
-    internal void Reopened() => Reopening = false;
+    internal void Reopened(long time)
+    {
+        Reopening = false;
+        refreshUntil = Math.Max(refreshUntil, time + 5000);
+        deadline = time + 30000;
+    }
 
     internal void Enter()
     {
@@ -127,12 +132,28 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
         ResumeAt = time + 1500;
         deadline = time + 30000;
         Message = $"Completed {Done} of {Total}. Waiting for the recipe...";
+        cooldownDeadline = 0;
         foodSent = medicineSent = false;
         settleUntil = refreshUntil = 0;
         return true;
     }
 
     internal void Ready() => Returning = false;
+
+    internal bool NeedsRefresh(bool fed, bool medicated) =>
+        Done > 0 && Done < Total && !Live && !Starting && !Returning &&
+        (Food != null && !fed || Medicine != null && !medicated);
+
+    // Recast may last longer than the ordinary start timeout. Bound the extension
+    // to the first observed cooldown so a stuck timer cannot wait forever.
+    private long cooldownDeadline;
+    internal void WaitForCooldown(PrepAction item, float seconds, long time)
+    {
+        if (!float.IsFinite(seconds) || seconds <= 0) return;
+        if (cooldownDeadline == 0) cooldownDeadline = time + (long)Math.Ceiling(Math.Min(600, seconds) * 1000) + 15000;
+        deadline = Math.Max(deadline, cooldownDeadline);
+        Message = $"Waiting for {(item == PrepAction.Food ? "food" : "medicine")} cooldown ({Math.Ceiling(seconds):0}s)...";
+    }
     internal bool Expired(long time) => time >= deadline;
     internal string Message { get; private set; } = "Checking recipe...";
     private long deadline = now + 30000;
@@ -188,6 +209,7 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
     {
         if (action is PrepAction.Food or PrepAction.Medicine)
         {
+            cooldownDeadline = 0;
             pendingItem = action;
             Message = action == PrepAction.Food ? "Waiting for Well Fed..." : "Waiting for Medicated...";
         }

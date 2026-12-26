@@ -25,7 +25,7 @@ static class PreparationChecks
         switching.JobReady(2300, true);
         check(switching.Reopening && switching.Next(2400, true, true, true, true) == Wait,
             "do not synthesize until the log reopens");
-        switching.Reopened();
+        switching.Reopened(2450);
         check(switching.Next(2500, false, false, true, true) == Food && switching.Total == 3 && switching.UseAuto,
             "resume the same batch and supply settings");
         var p = new Preparation(recipe, 1, food, medicine, true, 0, 2);
@@ -89,11 +89,53 @@ static class PreparationChecks
         check(p.Next(2000, true, false, false, true) == Medicine, "refresh only expired buffs");
         p.LeaveStance(2001);
         check(p.Next(3200, true, false, false, true) == Wait, "wait while reopening");
-        p.Reopened();
+        p.Reopened(3250);
         check(p.Next(3300, true, true, false, false) == Start, "skip active supplies");
         p.Sent(Start, 3300);
         p.Enter();
         check(!p.Complete(4000) && p.Done == 2 && p.Next(4100, true, true, true, true) == Wait, "batch stops at exact count");
+        foreach (bool isTrial in new[] { false, true })
+        foreach (bool fed in new[] { false, true })
+        foreach (bool medicated in new[] { false, true })
+        {
+            var repeat = new Preparation(recipe, 1, food, medicine, true, 0, 2, isTrial ? new TrialSettings(75, true) : null);
+            repeat.Sent(Start, 10);
+            repeat.Enter();
+            check(!repeat.NeedsRefresh(fed, medicated) && repeat.Next(100, fed, medicated, true, true) == Wait,
+                "never use items during synthesis");
+            check(repeat.Complete(200) && repeat.Next(300, fed, medicated, true, true) == Wait,
+                "wait for the previous synthesis to close");
+            repeat.Ready();
+            check(repeat.NeedsRefresh(fed, medicated) == (!fed || !medicated), "refresh only missing batch buffs");
+            if (!fed || !medicated)
+            {
+                check(repeat.Next(1800, fed, medicated, fed, medicated) == Stop, "stop if an expired supply is missing");
+                repeat.LeaveStance(1900);
+                check(repeat.Next(2500, fed, medicated, true, true) == Wait, "no use during stance change");
+                repeat.Reopened(3000);
+            }
+            if (!fed)
+            {
+                check(repeat.Next(3100, false, medicated, true, true) == Food, "reapply expired food first");
+                repeat.Sent(Food, 3100);
+                check(repeat.ConfirmItem(true, medicated, 3200) == Food, "confirm batch food");
+            }
+            if (!medicated)
+            {
+                check(repeat.Next(4200, true, false, false, true) == Medicine, "reapply only expired medicine");
+                repeat.WaitForCooldown(Medicine, 60, 4200);
+                check(!repeat.Expired(50000) && repeat.Expired(80000), "wait through cooldown with a bounded deadline");
+                repeat.Sent(Medicine, 64200);
+                check(repeat.Next(64300, true, false, false, true) == Wait &&
+                    repeat.ConfirmItem(true, true, 64400) == Medicine, "never start before medicine is confirmed");
+            }
+            long ready = medicated ? 4500 : 65400;
+            check(repeat.Next(ready, true, true, false, false) == Start && repeat.Done == 1 && repeat.UseAuto,
+                "both buffs confirmed and original batch preserved");
+            repeat.Sent(Start, ready);
+            repeat.Enter();
+            check(!repeat.Complete(ready + 500) && !repeat.NeedsRefresh(false, false), "no refresh after last craft");
+        }
         var potionOnly = new Preparation(recipe, 1, food, medicine, true, 0, 3);
         check(potionOnly.Next(0, true, false, false, true) == Medicine, "already fed at click");
         potionOnly.Sent(Medicine, 0);

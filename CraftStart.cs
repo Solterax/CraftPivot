@@ -321,7 +321,7 @@ public sealed unsafe partial class Plugin
                 }
                 return;
             }
-            p.Reopened();
+            p.Reopened(now);
         }
         if (p.PreviewOnly)
         {
@@ -371,9 +371,6 @@ public sealed unsafe partial class Plugin
         if (TrialDialog() != null) { CancelPreparation("Trial settings opened. Start cancelled."); return; }
         var addon = (AtkUnitBase*)gui.GetAddonByName(selected.Cosmic ? "WKSRecipeNotebook" : "RecipeNote").Address;
         if (addon == null || !addon->IsVisible || !addon->IsReady || addon->NumBlockingAddons > 0) return;
-        var button = SynthesizeButton(addon, selected.Cosmic);
-        if (p.Refreshing(now) && (button == null || !button->IsEnabled)) return;
-        if (button == null) { CancelPreparation("Synthesize button unavailable."); return; }
         if (!CheckMaterials(p, now, false, out var craftsmanship, out var control)) return;
         var inv = InventoryManager.Instance();
         var am = ActionManager.Instance();
@@ -383,6 +380,16 @@ public sealed unsafe partial class Plugin
         var next = p.Next(now, fed, medicated, Stock(p.Food), Stock(p.Medicine));
         if (next == PrepAction.Stop) { CancelPreparation(p.Message); return; }
         if (next == PrepAction.Wait) return;
+        // Losing a stat buff can itself disable Synthesize. Reapply the batch's
+        // original selections before testing the button, then reread the recipe.
+        if (next is PrepAction.Food or PrepAction.Medicine && p.NeedsRefresh(fed, medicated))
+        {
+            UseSupply(p, now, next, addon, am);
+            return;
+        }
+        var button = SynthesizeButton(addon, selected.Cosmic);
+        if (p.Refreshing(now) && (button == null || !button->IsEnabled)) return;
+        if (button == null) { CancelPreparation("Synthesize button unavailable."); return; }
         if (!button->IsEnabled)
         {
             if (next == PrepAction.Start)
@@ -404,14 +411,19 @@ public sealed unsafe partial class Plugin
     private void UseSupply(Preparation p, long now, PrepAction next, AtkUnitBase* addon, ActionManager* am)
     {
         var supply = (next == PrepAction.Food ? p.Food : p.Medicine)!.Value;
-        if (am->GetActionStatus(ActionType.Item, supply.ActionId) != 0)
+        bool unavailable = am->GetActionStatus(ActionType.Item, supply.ActionId) != 0;
+        if (conditions[ConditionFlag.Crafting] && (p.Done > 0 || unavailable))
         {
-            if (conditions[ConditionFlag.Crafting])
-            {
-                p.LeaveStance(now);
-                AtkValue close = new() { Type = AtkValueType.Int, Int = -1 };
-                addon->FireCallback(1, &close, true);
-            }
+            p.LeaveStance(now);
+            AtkValue close = new() { Type = AtkValueType.Int, Int = -1 };
+            addon->FireCallback(1, &close, true);
+            return;
+        }
+        if (unavailable)
+        {
+            if (am->IsRecastTimerActive(ActionType.Item, supply.ActionId))
+                p.WaitForCooldown(next, am->GetRecastTime(ActionType.Item, supply.ActionId)
+                    - am->GetRecastTimeElapsed(ActionType.Item, supply.ActionId), now);
             return;
         }
         if (config.AutoRaphael && requested == p.Recipe.Id)
