@@ -53,6 +53,51 @@ internal static class BatchCount
         (right - left) / scale - leftWidth is >= 112 and <= 240;
 }
 
+internal enum ExtractionStep { Wait, Confirm, Retry, Complete, Changed }
+
+internal sealed class ExtractionPass
+{
+    internal int Slot { get; private set; }
+    internal uint Item { get; private set; }
+    internal int Completed { get; private set; }
+    internal int Attempts { get; private set; }
+    private long selectedAt;
+    private bool sawDialog, confirmed;
+
+    internal void Select(int slot, uint item, long now)
+    {
+        Slot = slot;
+        Item = item;
+        selectedAt = now;
+        Attempts++;
+    }
+
+    internal void Confirmed() => confirmed = true;
+
+    internal ExtractionStep Observe(uint item, int spiritbond, bool dialog, long now)
+    {
+        if (Attempts == 0 || item == 0) return ExtractionStep.Wait;
+        if (item != Item) return ExtractionStep.Changed;
+        // The confirmation may open and close between polls. The equipped
+        // slot is authoritative even when we never saw the dialog.
+        if (spiritbond < 10000)
+        {
+            Completed++;
+            Attempts = 0;
+            sawDialog = confirmed = false;
+            return ExtractionStep.Complete;
+        }
+        if (confirmed) return ExtractionStep.Wait;
+        if (dialog)
+        {
+            sawDialog = true;
+            return ExtractionStep.Confirm;
+        }
+        return !sawDialog && Attempts < 3 && now - selectedAt >= 4000
+            ? ExtractionStep.Retry : ExtractionStep.Wait;
+    }
+}
+
 internal enum GearAction { Ready, Stop, SelfRepair, Mender, Extract }
 internal readonly record struct GearPolicy(bool Extract, bool Repair, bool Npc, int Minimum)
 {

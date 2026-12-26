@@ -24,8 +24,8 @@ public sealed unsafe partial class Plugin
         internal Task? Route;
         internal ulong Mender;
         internal int Menu = -1;
-        internal uint Item, Window;
-        internal int Slot;
+        internal uint Window;
+        internal readonly ExtractionPass Extraction = new();
         internal string Timeout = "Could not leave crafting stance.";
         internal void Wait(Phase phase, long time, string error, int seconds = 12)
         {
@@ -49,6 +49,9 @@ public sealed unsafe partial class Plugin
 
     private bool GearFailure(string reason)
     {
+        if (maintenance is { } m)
+            log.Warning($"Gear maintenance stopped. {reason} Phase={m.Phase} Action={m.Action} " +
+                $"Slot={m.Extraction.Slot} Item={m.Extraction.Item} Attempts={m.Extraction.Attempts} Extracted={m.Extraction.Completed}");
         var message = $"Crafting stopped. {reason}";
         auto.Stop(message);
         CancelPreparation(message);
@@ -123,6 +126,36 @@ public sealed unsafe partial class Plugin
         return false;
     }
 
+    private void SelectExtraction(Maintenance m, InventoryManager* inv, AtkUnitBase* window, AgentMaterialize* materia, long now)
+    {
+        var pass = m.Extraction;
+        if (window == null || materia == null || materia->ItemArraySorted == null ||
+            window->NumBlockingAddons != 0 || VisibleWindow("MaterializeDialog") != null ||
+            conditions[ConditionFlag.Occupied39]) return;
+        if (inv->GetEmptySlotsInBag() == 0) { GearFailure("No room for more materia."); return; }
+        for (int i = 0; i < Math.Min(materia->ItemCount, 140); i++)
+        {
+            var entry = materia->ItemArraySorted[i];
+            var item = entry == null ? null : entry->Item;
+            if (item == null || item->Container != InventoryType.EquippedItems || item->Slot is < 0 or >= 13 ||
+                item->SpiritbondOrCollectability < 10000) continue;
+            // Rows reorder after each extraction. Never reuse a previous list index.
+            var equipped = inv->GetInventorySlot(InventoryType.EquippedItems, item->Slot);
+            if (equipped == null || equipped->ItemId == 0 || equipped->ItemId != item->ItemId ||
+                equipped->SpiritbondOrCollectability < 10000) continue;
+            if (pass.Attempts > 0 && (pass.Slot != item->Slot || pass.Item != item->ItemId)) continue;
+            pass.Select(item->Slot, item->ItemId, now);
+            m.Window = window->Id;
+            AtkValue* select = stackalloc AtkValue[2];
+            select[0] = new() { Type = AtkValueType.Int, Int = 2 };
+            select[1] = new() { Type = AtkValueType.UInt, UInt = (uint)i };
+            log.Debug($"Extracting materia. Slot={pass.Slot} Item={pass.Item} Row={i} Attempt={pass.Attempts}");
+            m.Wait(Phase.ConfirmExtract, now, "Could not confirm extraction from equipped gear.");
+            window->FireCallback(2, select);
+            return;
+        }
+    }
+
     private void TickMaintenance(Preparation p, long now)
     {
         var m = maintenance!;
@@ -145,6 +178,7 @@ public sealed unsafe partial class Plugin
         if (yes != null && m.Phase != Phase.ConfirmRepair)
         { GearFailure("Unexpected confirmation dialog during gear maintenance."); return; }
 
+        var pass = m.Extraction;
         switch (m.Phase)
         {
             case Phase.Leave:
@@ -203,38 +237,43 @@ public sealed unsafe partial class Plugin
                     "Gear still below minimum. Check dark matter and repair job levels.");
                 return;
             case Phase.Extract:
-                if (window == null || materia == null || materia->ItemArraySorted == null) return;
-                for (int i = 0; i < Math.Min(materia->ItemCount, 140); i++)
-                {
-                    var entry = materia->ItemArraySorted[i];
-                    var item = entry == null ? null : entry->Item;
-                    if (item == null || item->Container != InventoryType.EquippedItems || item->SpiritbondOrCollectability < 10000) continue;
-                    m.Slot = item->Slot;
-                    m.Item = item->ItemId;
-                    m.Window = window->Id;
-                    AtkValue* select = stackalloc AtkValue[2];
-                    select[0] = new() { Type = AtkValueType.Int, Int = 2 };
-                    select[1] = new() { Type = AtkValueType.UInt, UInt = (uint)i };
-                    window->FireCallback(2, select);
-                    m.Wait(Phase.ConfirmExtract, now, "Could not confirm extraction from equipped gear.");
-                    return;
-                }
+                SelectExtraction(m, inv, window, materia, now);
                 return;
             case Phase.ConfirmExtract:
-                var dialog = (AddonMaterializeDialog*)VisibleWindow("MaterializeDialog");
-                if (dialog == null || window == null || window->Id != m.Window || materia == null) return;
-                var selected = materia->SelectedItem;
-                if (selected == null || selected->Container != InventoryType.EquippedItems || selected->Slot != m.Slot ||
-                    selected->ItemId != m.Item || selected->SpiritbondOrCollectability < 10000)
-                { GearFailure("Selected extraction item changed."); return; }
-                if (!PressNativeButton(&dialog->AtkUnitBase, dialog->YesButton)) return;
-                m.Wait(Phase.Verify, now, "Spiritbond did not reset. Check inventory space and extraction requirements.");
-                return;
             case Phase.Verify:
                 if (extract)
                 {
-                    var item = inv->GetInventorySlot(InventoryType.EquippedItems, m.Slot);
-                    if (item == null || item->ItemId != m.Item || item->SpiritbondOrCollectability >= 10000) return;
+                    var item = inv->GetInventorySlot(InventoryType.EquippedItems, pass.Slot);
+                    if (item == null) return;
+                    var dialog = (AddonMaterializeDialog*)VisibleWindow("MaterializeDialog");
+                    switch (pass.Observe(item->ItemId, item->SpiritbondOrCollectability, dialog != null, now))
+                    {
+                        case ExtractionStep.Changed:
+                            GearFailure("Equipped item changed during extraction.");
+                            return;
+                        case ExtractionStep.Retry:
+                            if (window == null || window->Id != m.Window) return;
+                            // Stay in ConfirmExtract until a fresh selection is actually sent.
+                            // A late reset or confirmation is still observed on the next tick.
+                            SelectExtraction(m, inv, window, materia, now);
+                            return;
+                        case ExtractionStep.Confirm:
+                            if (window == null || window->Id != m.Window || materia == null) return;
+                            var selected = materia->SelectedItem;
+                            if (selected == null) return;
+                            if (selected->Container != InventoryType.EquippedItems || selected->Slot != pass.Slot ||
+                                selected->ItemId != pass.Item || selected->SpiritbondOrCollectability < 10000)
+                            { GearFailure("Selected extraction item changed."); return; }
+                            if (!PressNativeButton(&dialog->AtkUnitBase, dialog->YesButton)) return;
+                            pass.Confirmed();
+                            m.Wait(Phase.Verify, now, "Spiritbond did not reset. Check inventory space and extraction requirements.");
+                            return;
+                        case ExtractionStep.Complete:
+                            log.Debug($"Materia extracted. Slot={pass.Slot} Item={pass.Item} Total={pass.Completed}");
+                            break;
+                        default:
+                            return;
+                    }
                 }
                 else
                 {
@@ -254,6 +293,7 @@ public sealed unsafe partial class Plugin
                         var next = inv->GetInventorySlot(InventoryType.EquippedItems, i);
                         if (next == null || next->ItemId == 0 || next->SpiritbondOrCollectability < 10000) continue;
                         if (inv->GetEmptySlotsInBag() == 0) { GearFailure("No room for more materia."); return; }
+                        p.Maintaining(now, $"Materia extracted: {pass.Completed}. Checking the next piece...");
                         m.Wait(Phase.Extract, now, "Could not extract the next equipped item.");
                         m.Next = now + 1200;
                         return;

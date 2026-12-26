@@ -28,6 +28,39 @@ static class PreparationChecks
         check(BatchCount.CosmicRow(30, 40, 1) == null && BatchCount.CosmicRow(30, 489, 0) == null,
             "skip a Cosmic row until the start button has valid coordinates");
         check(!BatchCount.Fits(31, 35, 92, 130, 1) && !BatchCount.Fits(0, 0, 0, 0, 0), "invalid layout falls back");
+        var extraction = new ExtractionPass();
+        int[] slots = [2, 3, 4, 6, 7, 8, 9, 10, 11, 12];
+        for (int n = 0; n < slots.Length; n++)
+        {
+            long start = 10000L * n;
+            uint id = (uint)(100 + Math.Min(slots[n], 11)); // identical rings
+            extraction.Select(slots[n], id, start);
+            check(extraction.Slot == slots[n] && extraction.Attempts == 1, "fresh equipped slot each extraction");
+            check(extraction.Observe(id, 10000, false, start + 350) == ExtractionStep.Wait, "wait for dialog or reset");
+            if (n % 2 == 1)
+            {
+                check(extraction.Observe(id, 10000, true, start + 400) == ExtractionStep.Confirm, "confirm current piece");
+                extraction.Confirmed();
+                check(extraction.Observe(id, 10000, false, start + 5000) == ExtractionStep.Wait, "never repeat after confirmation");
+            }
+            check(extraction.Observe(id, 100, false, start + 5500) == ExtractionStep.Complete &&
+                extraction.Completed == n + 1, "detect equipped reset with or without a visible dialog");
+            check(extraction.Observe(id, 100, false, start + 5600) == ExtractionStep.Wait &&
+                extraction.Completed == n + 1, "count each extraction only once");
+        }
+        var missed = new ExtractionPass();
+        missed.Select(2, 102, 0);
+        check(missed.Observe(0, 0, false, 500) == ExtractionStep.Wait &&
+            missed.Observe(103, 100, false, 600) == ExtractionStep.Changed, "never count a missing or swapped item");
+        check(missed.Observe(102, 10000, false, 4000) == ExtractionStep.Retry, "retry ignored selection after four seconds");
+        missed.Select(2, 102, 4000);
+        check(missed.Observe(102, 10000, false, 8000) == ExtractionStep.Retry, "second retry permitted");
+        missed.Select(2, 102, 8000);
+        check(missed.Observe(102, 10000, false, 12000) == ExtractionStep.Wait, "bounded retry count");
+        var dismissed = new ExtractionPass();
+        dismissed.Select(3, 103, 0);
+        check(dismissed.Observe(103, 10000, true, 400) == ExtractionStep.Confirm &&
+            dismissed.Observe(103, 10000, false, 4600) == ExtractionStep.Wait, "do not reselect after a dismissed dialog");
         var disabled = default(GearPolicy);
         var self = new GearPolicy(true, true, false, 30);
         var npc = self with { Npc = true };
