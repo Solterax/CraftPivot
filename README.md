@@ -28,6 +28,8 @@ Craft Pivot recommends the next crafting action in Final Fantasy XIV. It recalcu
 
 ## Start a craft or batch
 
+Craft Pivot follows the normal or Cosmic crafting log. It opens on the right when space permits and switches to the left when there is more room there. Live advice appears when synthesis starts. Expand **Raphael rotation** for macro controls, steps and the last comparison. The section starts collapsed and loading a solution preserves your choice.
+
 1. Select the recipe, assign materials and set **Craft X times** to 1–999. The count resets to one when the batch ends.
 2. Optionally enable **Use food and medicine** and choose both items from your inventory.
 3. Enable **Start Auto with each craft** for automatic execution, or leave it off for manual play. This preference persists.
@@ -144,7 +146,7 @@ It screens actions over 24 trials and keeps up to eight options for 128 trials e
 
 ### Generate a rotation
 
-Select any normal or Cosmic recipe with its crafting job equipped. Click **Generate Raphael macro**, or enable **Generate Raphael on recipe change** in settings. Generation uses the local [Raphael CLI](https://github.com/KonaeAkira/raphael-rs) with current stats, maximum quality and ordinary actions. Craft Pivot looks for `raphael-cli.exe` beside its DLL and then in installed Provenance versions under XIVLauncher. Install the executable separately. Tested with CLI 0.2.2.
+Select any normal or Cosmic recipe with its crafting job equipped. Expand **Raphael rotation** and click **Generate Raphael macro**, or enable **Generate Raphael on recipe change** in settings. Generation uses the local [Raphael CLI](https://github.com/KonaeAkira/raphael-rs) with current stats, maximum quality and ordinary actions. Craft Pivot looks for `raphael-cli.exe` beside its DLL and then in installed Provenance versions under XIVLauncher. Install the executable separately. Tested with CLI 0.2.2.
 
 Open **Raphael** or `/craftpivot raphael` to set starting quality before generation (default zero), see the Normal forecast and copy English macro blocks of up to 15 lines. The overlay highlights the corresponding step of the fixed rotation.
 
@@ -162,7 +164,7 @@ Craft Pivot keeps up to 256 validated rotations in the local plugin configuratio
 
 Start synthesis immediately. Raphael runs in the background while Craft Pivot solves and uses live actions. A comparison can arrive after the craft finishes.
 
-A compact result window shows each step count alongside its quality score and the quality difference. It stays open across crafts and updates in place. Close it with X to dismiss the current result. Tick **Never show** to hide it across restarts. Clear **Never show Raphael results** in settings to restore it. Open **Raphael** for the full comparison.
+Under **Raphael rotation**, **Last comparison** shows step counts, quality scores and the difference beneath the rotation. Choose **Dismiss** to clear the current result or **Never show** to hide future summaries. Clear **Never show Raphael results** in settings to restore them. Open **Raphael** for the full comparison.
 
 The comparison replays the fixed actions with actual initial quality, resources and the last condition seen at each step from step one. Rerolls and timed effects may have produced different conditions in a real macro run. Missing steps assume Normal or a forced transition and are labelled. A craft closed without a terminal snapshot remains unconfirmed.
 

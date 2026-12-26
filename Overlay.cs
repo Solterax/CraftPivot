@@ -127,8 +127,8 @@ public sealed partial class Plugin
         try
         {
             Statistics();
-            ResultWindow();
-            if (auto.Running || preparation != null || settings || config.AutoShow && context.Show(now)) DrawOverlay(now);
+            if (!context.Show(now) && preparation == null) previewPosition = null;
+            if (auto.Running || preparation != null || settings || config.AutoShow && (context.Show(now) || rotationOpen && showResult && !context.Dismissed)) DrawOverlay(now);
             if (draft != null) DrawAppearance(draft);
         }
         finally
@@ -138,18 +138,43 @@ public sealed partial class Plugin
         }
     }
 
+    private float previewHeight, liveHeight;
+    private bool wasLive;
+    private Vector2? previewPosition;
+
     private void DrawOverlay(long now)
     {
         var visible = true;
-        var viewport = ImGui.GetMainViewport().WorkSize;
-        float width = Math.Min(viewport.X * .97f, Unit * 29);
-        float maxHeight = viewport.Y * .95f;
-        ImGui.SetNextWindowSize(new Vector2(width, Math.Min(maxHeight, Unit * 42)), ImGuiCond.FirstUseEver);
-        ImGui.SetNextWindowSizeConstraints(new Vector2(width, Math.Min(maxHeight, Unit * 24)), new Vector2(width, maxHeight));
+        var viewport = ImGui.GetMainViewport();
+        var area = viewport.WorkSize;
+        float width = Math.Min(area.X * .97f, Unit * 29);
+        float maxHeight = area.Y * .95f;
+        bool live = context.Live;
+        var flags = live ? ImGuiWindowFlags.None : ImGuiWindowFlags.AlwaysAutoResize;
+        if (ReadLogBounds() is { } log)
+        {
+            var origin = viewport.WorkPos - viewport.Pos;
+            var bounds = new LogBounds(log.X - origin.X, log.Y - origin.Y, log.Width);
+            var (x, y) = bounds.Attach(area.X, area.Y, width, previewHeight, Unit * .35f);
+            previewPosition = viewport.WorkPos + new Vector2(x, y);
+            ImGui.SetNextWindowPos(previewPosition.Value);
+            flags |= ImGuiWindowFlags.NoMove;
+        }
+        if (live && !wasLive)
+        {
+            float height = Math.Min(maxHeight, liveHeight > 0 ? liveHeight : Unit * 42);
+            var size = new Vector2(width, height);
+            ImGui.SetNextWindowSize(size);
+            if (previewPosition is { } pos)
+                ImGui.SetNextWindowPos(Vector2.Clamp(pos, viewport.WorkPos, viewport.WorkPos + area - size));
+            previewPosition = null;
+        }
+        wasLive = live;
+        ImGui.SetNextWindowSizeConstraints(new Vector2(width, live ? Math.Min(maxHeight, Unit * 24) : 0), new Vector2(width, maxHeight));
         ImGui.SetNextWindowBgAlpha(1);
         if (nextCollapsed is bool collapse) { ImGui.SetNextWindowCollapsed(collapse, ImGuiCond.Always); nextCollapsed = null; }
         ImGui.PushStyleColor(ImGuiCol.Text, Colours[Tone.Heading]);
-        bool show = ImGui.Begin($"Craft Pivot {VersionText}###Craft Pivot", ref visible, ImGuiWindowFlags.None);
+        bool show = ImGui.Begin($"Craft Pivot {VersionText}###Craft Pivot", ref visible, flags);
         ImGui.PopStyleColor();
         try
         {
@@ -158,27 +183,23 @@ public sealed partial class Plugin
                 nextCollapsed = !ImGui.IsWindowCollapsed();
             if (!visible) { StopCrafting(); context.Dismissed = true; settings = false; return; }
             if (!show) return;
-            // The action row stays anchored even when the solver has no result yet.
-            if (ImGui.BeginChild("##header", new Vector2(0, 8 * ImGui.GetTextLineHeightWithSpacing()), false))
+            if (live)
             {
-                if (snapshot is { } x) Advice(x.R, x.S);
-                else if (context.Selection is { } preview)
+                liveHeight = ImGui.GetWindowSize().Y;
+                // Keep the action row anchored while the solver recalculates.
+                if (ImGui.BeginChild("##header", new Vector2(0, 8 * ImGui.GetTextLineHeightWithSpacing()), false))
                 {
-                    ImGui.TextColored(Gold, preview.Cosmic ? "Cosmic crafting log" : "Crafting log");
-                    ImGui.TextWrapped(preview.Name);
-                    Pair($"Difficulty   {preview.Difficulty:N0}", $"{preview.Durability} durability", Ink, Muted);
-                    if (preview.Quality > 0) Pair($"Max quality   {preview.Quality:N0}", $"Target   {config.Target}%", Ink, Muted);
-                    ImGui.TextDisabled("Start synthesis for live advice.");
+                    if (snapshot is { } x) Advice(x.R, x.S);
+                    else
+                    {
+                        ImGui.TextDisabled("Waiting for craft data...");
+                        StepReason(null);
+                    }
                 }
-                else if (context.Live)
-                {
-                    ImGui.TextDisabled("Waiting for craft data...");
-                    StepReason(null);
-                }
-                else ImGui.TextDisabled("Select a recipe or start synthesis.");
+                ImGui.EndChild();
+                Divider();
             }
-            ImGui.EndChild();
-            Divider();
+            else previewHeight = ImGui.GetWindowSize().Y;
             if (preparation is { Live: false })
             {
                 if (Button(preparation.Starting ? "Stop after start" : "Cancel start")) StopCrafting();
@@ -191,7 +212,7 @@ public sealed partial class Plugin
             {
                 if (Button("Stop Auto")) StopCrafting();
             }
-            else
+            else if (live)
             {
                 bool ready = !auto.Running && snapshot != null && pending is { IsCompletedSuccessfully: true, Result: not null };
                 ImGui.BeginDisabled(!ready);
@@ -202,7 +223,7 @@ public sealed partial class Plugin
                 ImGui.EndDisabled();
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip("Use the suggested actions for this craft only.");
             }
-            ImGui.SameLine();
+            if (live || context.Selection != null || preparation is { Live: false } || auto.Continuous) ImGui.SameLine();
             if (ToolIcon(true)) settings = !settings;
             ImGui.SameLine();
             if (ToolIcon(false)) { if (showStats) showStats = false; else OpenStats(); }
@@ -216,7 +237,7 @@ public sealed partial class Plugin
                 ImGui.TextColored(Good, status);
             }
             DutyControls();
-            if (ImGui.BeginChild("##details", Vector2.Zero, false))
+            if (!live || ImGui.BeginChild("##details", Vector2.Zero, false))
             {
                 if (!context.Live && (context.Selection != null || preparation != null)) PreparationControls(now);
                 if (settings) DrawSettings();
@@ -250,7 +271,7 @@ public sealed partial class Plugin
                 }
                 RaphaelOverlay();
             }
-            ImGui.EndChild();
+            if (live) ImGui.EndChild();
         }
         finally { ImGui.End(); }
     }

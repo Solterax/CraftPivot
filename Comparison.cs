@@ -67,7 +67,7 @@ public sealed unsafe partial class Plugin
     private MacroResult? baseline;
     private int startingQuality, scrollStep;
     private uint editRecipe;
-    private bool expandRotation;
+    private bool rotationOpen;
     private sealed class Trace(uint id, RecipeStats stats, State initial, int minimum)
     {
         public readonly uint Id = id;
@@ -201,7 +201,6 @@ public sealed unsafe partial class Plugin
         }
         var r = macro.Input.Stats;
         baseline = macro.Replay(r, new(1, 0, macro.Input.Initial, r.Durability, r.MaxCp, CanFree: Solver.Unlocked(Move.Perfection, r.Level)));
-        expandRotation = true;
         scrollStep = 0;
         if (lastTrace != null) ShowResult(lastTrace);
     }
@@ -232,17 +231,25 @@ public sealed unsafe partial class Plugin
 
     private void RaphaelOverlay()
     {
-        if (CurrentRecipe == 0 && macro == null && generation == null) return;
+        if (CurrentRecipe == 0 && macro == null && generation == null && !showResult) return;
         Divider();
-        GenerateControls(false);
-        if (CurrentRecipe != 0 && generation == null && generationError == null) ImGui.SameLine();
-        if (Button("Raphael", true)) OpenStats(4);
-        if (macro is not { } m) return;
-        if (expandRotation) { ImGui.SetNextItemOpen(true); expandRotation = false; }
-        if (!ImGui.TreeNode(m.Cached ? "Raphael rotation (cached)###RaphaelRotation" : "Raphael rotation###RaphaelRotation")) return;
-        ImGui.TextWrapped(m.Input.Name);
-        Rotation(m, false);
-        ImGui.TreePop();
+        // Preview and synthesis use different ImGui scopes. Carry only the user's choice across them.
+        ImGui.SetNextItemOpen(rotationOpen, ImGuiCond.Always);
+        rotationOpen = ImGui.TreeNode("Raphael rotation###RaphaelRotation");
+        if (!rotationOpen) return;
+        try
+        {
+            GenerateControls(false);
+            if (CurrentRecipe != 0 && generation == null && generationError == null) ImGui.SameLine();
+            if (Button("Raphael", true)) OpenStats(4);
+            if (macro is { } m && (CurrentRecipe == 0 || CurrentRecipe == m.Input.Id))
+            {
+                ImGui.TextWrapped(m.Input.Name + (m.Cached ? " (cached)" : ""));
+                Rotation(m, false);
+            }
+            InlineResult();
+        }
+        finally { ImGui.TreePop(); }
     }
 
     private void Rotation(Raphael m, bool detailed)
@@ -284,46 +291,39 @@ public sealed unsafe partial class Plugin
             pi.SavePluginConfig(config);
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Hide the result window for all crafts. Change this in Craft Pivot settings. Comparisons still run.");
+            ImGui.SetTooltip("Hide the inline comparison for all crafts. Change this in Craft Pivot settings. Comparisons still run.");
     }
 
-    private void ResultWindow()
+    private void InlineResult()
     {
         if (!showResult || resultSnapshot is not { } summary) return;
-        var viewport = ImGui.GetMainViewport().WorkSize;
-        float width = Math.Min(viewport.X * .97f, Unit * 27);
-        ImGui.SetNextWindowSizeConstraints(new(width, 0), new(width, viewport.Y * .95f));
-        bool visible = ImGui.Begin($"Raphael result {VersionText}###CraftPivotResult", ref showResult,
-            ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoFocusOnAppearing);
-        try
+        var (name, craft, replay) = summary;
+        Divider();
+        ImGui.TextColored(Gold, "Last comparison");
+        ImGui.TextWrapped(name);
+        bool finished = craft.Progress >= craft.Stats.Goal && craft.Quality >= craft.Minimum;
+        bool valid = replay.Error == null && replay.End.Q >= craft.Minimum;
+        int cap = craft.Stats.Target;
+        string Score(int q) => cap > 0 ? $"{q:N0} / {cap:N0}" : "Finished";
+        static string Steps(int n) => n == 1 ? "1 step" : $"{n} steps";
+        string actual = craft.Quality == null ? $"Seen step {craft.LastStep}" : Steps(craft.LastStep);
+        string label = replay.Missing > 0 ? "Raphael (est.)" : "Raphael";
+        if (replay.Steps is int steps) label += $"   ·   {Steps(steps)}";
+        Pair($"Your craft   ·   {actual}", craft.Quality == null ? "Unconfirmed" : finished ? Score(craft.Quality.Value) : "Failed",
+            Ink, finished ? Good : Muted);
+        Pair(label,
+            replay.Error != null ? "Unavailable" : valid ? Score(replay.End.Q) : "Below minimum",
+            Ink, valid ? Gold : Muted);
+        if (finished && valid && cap > 0)
         {
-            if (!visible) return;
-            var (name, craft, replay) = summary;
-            ImGui.TextWrapped(name);
-            Divider();
-            bool finished = craft.Progress >= craft.Stats.Goal && craft.Quality >= craft.Minimum;
-            bool valid = replay.Error == null && replay.End.Q >= craft.Minimum;
-            int cap = craft.Stats.Target;
-            string Score(int q) => cap > 0 ? $"{q:N0} / {cap:N0}" : "Finished";
-            static string Steps(int n) => n == 1 ? "1 step" : $"{n} steps";
-            string actual = craft.Quality == null ? $"Seen step {craft.LastStep}" : Steps(craft.LastStep);
-            string label = replay.Missing > 0 ? "Raphael (est.)" : "Raphael";
-            if (replay.Steps is int steps) label += $"   ·   {Steps(steps)}";
-            Pair($"Your craft   ·   {actual}", craft.Quality == null ? "Unconfirmed" : finished ? Score(craft.Quality.Value) : "Failed",
-                Ink, finished ? Good : Muted);
-            Pair(label,
-                replay.Error != null ? "Unavailable" : valid ? Score(replay.End.Q) : "Below minimum",
-                Ink, valid ? Gold : Muted);
-            if (finished && valid && cap > 0)
-            {
-                int difference = craft.Quality!.Value - replay.End.Q;
-                ImGui.TextColored(difference == 0 ? Muted : difference > 0 ? Good : Gold,
-                    difference == 0 ? "Same quality" : difference > 0 ? $"You led by {difference:N0} quality" : $"Raphael led by {-difference:N0} quality");
-            }
-            Divider();
-            ResultVisibility("Never show");
+            int difference = craft.Quality!.Value - replay.End.Q;
+            ImGui.TextColored(difference == 0 ? Muted : difference > 0 ? Good : Gold,
+                difference == 0 ? "Same quality" : difference > 0 ? $"You led by {difference:N0} quality" : $"Raphael led by {-difference:N0} quality");
         }
-        finally { ImGui.End(); }
+        Divider();
+        ResultVisibility("Never show");
+        ImGui.SameLine();
+        if (Button("Dismiss", true)) showResult = false;
     }
 
     private void ComparisonView()

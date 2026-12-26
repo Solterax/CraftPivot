@@ -2,6 +2,18 @@ namespace CraftPivot;
 
 internal readonly record struct Preview(uint Id, string Name, int Difficulty, int Quality, int Durability, bool Cosmic);
 
+internal readonly record struct LogBounds(float X, float Y, float Width)
+{
+    internal (float X, float Y) Attach(float screenWidth, float screenHeight, float width, float height, float gap)
+    {
+        float right = X + Width + gap;
+        float left = X - width - gap;
+        bool useRight = right + width <= screenWidth || screenWidth - right >= X - gap;
+        return (Math.Clamp(useRight ? right : left, 0, Math.Max(0, screenWidth - width)),
+            Math.Clamp(Y, 0, Math.Max(0, screenHeight - height)));
+    }
+}
+
 internal sealed class CraftContext
 {
     internal Preview? Selection { get; private set; }

@@ -4,6 +4,10 @@ static class ContextChecks
 {
     internal static void Run(Action<bool, string> check)
     {
+        check(new LogBounds(100, 50, 700).Attach(1600, 900, 400, 300, 6) == (806, 50), "follow log on right");
+        check(new LogBounds(700, 750, 800).Attach(1600, 900, 400, 300, 6) == (294, 600), "left fallback and bottom clamp");
+        check(new LogBounds(250, -20, 700).Attach(1000, 700, 400, 380, 6) == (0, 0), "narrow screen uses larger left margin");
+        check(new LogBounds(50, 30, 700).Attach(1000, 700, 400, 380, 6) == (600, 30), "narrow screen uses larger right margin");
         var context = new CraftContext();
         Preview normal = new(5, "Maple Lumber", 9, 100, 40, false);
         Preview cosmic = new(37987, "Archaeological Extraction Resin", 7200, 24100, 80, true);
