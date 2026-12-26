@@ -149,12 +149,18 @@ public sealed partial class Plugin
                 Pair("Byregot's Blessing", "Good", edit[Tone.Reward], edit[Tone.Met]);
                 Pair("241 CP   ·   35 durability", "IQ 10", edit[Tone.Muted], edit[Tone.Muted]);
                 Divider();
-                Pair("Material Miracle", "12s", edit[Tone.Text], edit[Tone.Streak]);
-                Pair("Next condition", "Good 16.7%", edit[Tone.Muted], edit[Tone.Muted]);
-                Divider();
                 Button("Start Auto##preview");
-                Right(ImGui.CalcTextSize("Stats").X);
-                ImGui.TextColored(edit[Tone.Controls], "Stats");
+                ImGui.SameLine();
+                ToolIcon(true);
+                Divider();
+                ImGui.SetNextItemOpen(true, ImGuiCond.Once);
+                if (ImGui.CollapsingHeader("Details##preview"))
+                {
+                    ToolIcon(false);
+                    ImGui.SameLine();
+                    Button("Stats##preview");
+                    Pair("Next condition", "Good 16.7%", edit[Tone.Muted], edit[Tone.Muted]);
+                }
                 Divider();
                 Gauge("Simulations", previewProgress, 100);
             }

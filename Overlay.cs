@@ -131,7 +131,7 @@ public sealed partial class Plugin
             var anchor = ReadAnchorBounds();
             if (settings || context.Show(anchor.HasValue, config.AutoShow, auto.Running || preparation != null))
                 DrawOverlay(now, anchor);
-            else wasLive = false;
+            else wasExpanded = false;
             if (draft != null) DrawAppearance(draft);
         }
         finally
@@ -141,8 +141,8 @@ public sealed partial class Plugin
         }
     }
 
-    private float previewHeight, liveHeight;
-    private bool wasLive;
+    private float compactHeight, liveHeight;
+    private bool wasExpanded, detailsOpen;
 
     private void DrawOverlay(long now, AnchorBounds? anchor)
     {
@@ -152,8 +152,10 @@ public sealed partial class Plugin
         float width = Math.Min(area.X * .97f, Unit * 29);
         float maxHeight = area.Y * .95f;
         bool live = context.Live;
-        var flags = live ? ImGuiWindowFlags.None : ImGuiWindowFlags.AlwaysAutoResize;
-        float height = live ? Math.Min(maxHeight, liveHeight > 0 ? liveHeight : Unit * 29) : previewHeight;
+        // Keep the action row stable. Only expanded live content needs a resizable scroll area.
+        bool expanded = live && (detailsOpen || settings);
+        var flags = expanded ? ImGuiWindowFlags.None : ImGuiWindowFlags.AlwaysAutoResize;
+        float height = expanded ? Math.Min(maxHeight, liveHeight > 0 ? liveHeight : Unit * 29) : compactHeight;
         if (anchor is { } window)
         {
             var origin = viewport.WorkPos - viewport.Pos;
@@ -162,9 +164,9 @@ public sealed partial class Plugin
             ImGui.SetNextWindowPos(viewport.WorkPos + new Vector2(x, y));
             flags |= ImGuiWindowFlags.NoMove;
         }
-        if (live && !wasLive) ImGui.SetNextWindowSize(new Vector2(width, height));
-        wasLive = live;
-        ImGui.SetNextWindowSizeConstraints(new Vector2(width, live ? Math.Min(maxHeight, Unit * 24) : 0), new Vector2(width, maxHeight));
+        if (expanded && !wasExpanded) ImGui.SetNextWindowSize(new Vector2(width, height));
+        wasExpanded = expanded;
+        ImGui.SetNextWindowSizeConstraints(new Vector2(width, expanded ? Math.Min(maxHeight, Unit * 24) : 0), new Vector2(width, maxHeight));
         ImGui.SetNextWindowBgAlpha(1);
         if (nextCollapsed is bool collapse) { ImGui.SetNextWindowCollapsed(collapse, ImGuiCond.Always); nextCollapsed = null; }
         ImGui.PushStyleColor(ImGuiCol.Text, Colours[Tone.Heading]);
@@ -177,9 +179,10 @@ public sealed partial class Plugin
                 nextCollapsed = !ImGui.IsWindowCollapsed();
             if (!visible) { StopCrafting(); context.Dismissed = true; settings = false; return; }
             if (!show) return;
+            if (expanded) liveHeight = ImGui.GetWindowSize().Y;
+            else compactHeight = ImGui.GetWindowSize().Y;
             if (live)
             {
-                liveHeight = ImGui.GetWindowSize().Y;
                 // Keep the action row anchored while the solver recalculates.
                 if (ImGui.BeginChild("##header", new Vector2(0, 3 * ImGui.GetTextLineHeightWithSpacing()), false))
                 {
@@ -193,7 +196,6 @@ public sealed partial class Plugin
                 ImGui.EndChild();
                 Divider();
             }
-            else previewHeight = ImGui.GetWindowSize().Y;
             bool action = true;
             if (preparation is { Live: false })
             {
@@ -221,10 +223,6 @@ public sealed partial class Plugin
             else action = false;
             if (action) ImGui.SameLine();
             if (ToolIcon(true)) settings = !settings;
-            ImGui.SameLine();
-            if (ToolIcon(false)) { if (showStats) showStats = false; else OpenStats(); }
-            ImGui.SameLine();
-            if (Button("Stats")) OpenStats(1);
             if (auto.Continuous)
             {
                 var status = "Auto active";
@@ -233,43 +231,63 @@ public sealed partial class Plugin
                 ImGui.TextColored(Good, status);
             }
             DutyControls();
-            if (!live || ImGui.BeginChild("##details", Vector2.Zero, false))
+            if (live && preparation is { Live: true, Total: > 1 } batch)
             {
-                if (!context.Live && (context.Selection != null || preparation != null)) PreparationControls(now);
-                if (settings) DrawSettings();
-                if (context.Live)
-                {
-                    if (ImGui.BeginChild("##forecast", new Vector2(0, 5 * ImGui.GetTextLineHeightWithSpacing()), false))
-                    {
-                        if (preparation is { Live: true } batch && batch.Total > 1)
-                        {
-                            ImGui.TextColored(Gold, $"Craft {batch.Done + 1} of {batch.Total}");
-                            ImGui.SameLine();
-                            if (Button("Stop batch", true)) StopCrafting();
-                        }
-                        if (snapshot is { } craft) Forecast(craft.R, craft.S);
-                    }
-                    ImGui.EndChild();
-                    if (ImGui.TreeNode("Projected rotation"))
-                    {
-                        ImGui.TextDisabled(pending is { IsCompletedSuccessfully: true, Result.ProgressReserve: true } ? "Progress reserve only. Replans each step." : "Unknown steps assume Normal.");
-                        if (ImGui.BeginChild("rotation", new Vector2(0, 6 * ImGui.GetTextLineHeightWithSpacing()), false))
-                        {
-                            if (pending is { IsCompletedSuccessfully: true, Result: { } plan })
-                            {
-                                for (int i = 0; i < plan.Moves.Length; i++) ImGui.TextUnformatted($"{i + 1,2}   {Solver.Name(plan.Moves[i])}");
-                            }
-                            else ImGui.TextDisabled(pending?.IsCompleted == true ? "No route available." : "Recalculating...");
-                        }
-                        ImGui.EndChild();
-                        ImGui.TreePop();
-                    }
-                }
-                RaphaelOverlay();
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextColored(Gold, $"Craft {batch.Done + 1} of {batch.Total}");
+                ImGui.SameLine();
+                if (Button("Stop batch", true)) StopCrafting();
             }
-            if (live) ImGui.EndChild();
+            if (!live && (context.Selection != null || preparation != null)) PreparationControls(now);
+            if (!settings) DetailsHeader();
+            if (!settings && !detailsOpen) return;
+            if (live && !expanded) return; // Allocate the expanded area on the next frame.
+            if (!expanded || ImGui.BeginChild("##details", Vector2.Zero, false))
+            {
+                if (settings)
+                {
+                    DrawSettings();
+                    DetailsHeader();
+                }
+                if (detailsOpen) DrawDetails();
+            }
+            if (expanded) ImGui.EndChild();
         }
         finally { ImGui.End(); }
+    }
+
+    private void DetailsHeader()
+    {
+        Divider();
+        ImGui.SetNextItemOpen(detailsOpen, ImGuiCond.Always);
+        detailsOpen = ImGui.CollapsingHeader("Details###CraftPivotDetails");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Forecast, condition chances, rotations and statistics");
+    }
+
+    private void DrawDetails()
+    {
+        if (ToolIcon(false)) { if (showStats) showStats = false; else OpenStats(); }
+        ImGui.SameLine();
+        if (Button("Stats")) OpenStats(1);
+        if (context.Live)
+        {
+            if (snapshot is { } craft) Forecast(craft.R, craft.S);
+            if (ImGui.TreeNode("Projected rotation"))
+            {
+                ImGui.TextDisabled(pending is { IsCompletedSuccessfully: true, Result.ProgressReserve: true } ? "Progress reserve only. Replans each step." : "Unknown steps assume Normal.");
+                if (ImGui.BeginChild("rotation", new Vector2(0, 6 * ImGui.GetTextLineHeightWithSpacing()), false))
+                {
+                    if (pending is { IsCompletedSuccessfully: true, Result: { } plan })
+                    {
+                        for (int i = 0; i < plan.Moves.Length; i++) ImGui.TextUnformatted($"{i + 1,2}   {Solver.Name(plan.Moves[i])}");
+                    }
+                    else ImGui.TextDisabled(pending?.IsCompleted == true ? "No route available." : "Recalculating...");
+                }
+                ImGui.EndChild();
+                ImGui.TreePop();
+            }
+        }
+        RaphaelOverlay();
     }
 
     private void DrawSettings()

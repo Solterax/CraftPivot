@@ -28,7 +28,7 @@ Craft Pivot recommends the next crafting action in Final Fantasy XIV. It recalcu
 
 ## Start a craft or batch
 
-Craft Pivot follows the normal or Cosmic crafting log. It opens on the right when space permits and switches to the left when there is more room there. During crafting, the panel follows the game’s synthesis window. The game shows progress and quality, and Craft Pivot shows the next action and forecast. Expand **Raphael rotation** for macro controls, steps and the last comparison. The section starts collapsed and loading a solution preserves your choice.
+Craft Pivot follows the normal or Cosmic crafting log. It opens on the right when space permits and switches to the left when there is more room there. During crafting, the panel follows the game’s synthesis window. The game shows progress and quality, and Craft Pivot shows the next action. Expand **Details** for the forecast, condition odds, delineations, statistics and rotations. Open **Details > Raphael rotation** for macro controls, steps and the last comparison. The section starts collapsed and loading a solution preserves your choice.
 
 1. Select the recipe, assign materials and set **Craft X times** to 1–999. The count resets to one when the batch ends.
 2. Optionally enable **Use food and medicine** and choose both items from your inventory.
@@ -152,7 +152,7 @@ It screens actions over 24 trials and keeps up to eight options for 128 trials e
 
 ### Generate a rotation
 
-Select any normal or Cosmic recipe with its crafting job equipped. Expand **Raphael rotation** and click **Generate Raphael macro**, or enable **Generate Raphael on recipe change** in settings. Generation uses the local [Raphael CLI](https://github.com/KonaeAkira/raphael-rs) with current stats, maximum quality and ordinary actions. Craft Pivot looks for `raphael-cli.exe` beside its DLL and then in installed Provenance versions under XIVLauncher. Install the executable separately. Tested with CLI 0.2.2.
+Select any normal or Cosmic recipe with its crafting job equipped. Expand **Details > Raphael rotation** and click **Generate Raphael macro**, or enable **Generate Raphael on recipe change** in settings. Generation uses the local [Raphael CLI](https://github.com/KonaeAkira/raphael-rs) with current stats, maximum quality and ordinary actions. Craft Pivot looks for `raphael-cli.exe` beside its DLL and then in installed Provenance versions under XIVLauncher. Install the executable separately. Tested with CLI 0.2.2.
 
 Open **Raphael** or `/craftpivot raphael` to set starting quality before generation (default zero), see the Normal forecast and copy English macro blocks of up to 15 lines. The overlay highlights the corresponding step of the fixed rotation.
 
@@ -172,7 +172,7 @@ Craft Pivot keeps up to 256 validated rotations in the local plugin configuratio
 
 Start synthesis immediately. Raphael runs in the background while Craft Pivot solves and uses live actions. A comparison can arrive after the craft finishes.
 
-Under **Raphael rotation**, **Last comparison** shows step counts, quality scores and the difference beneath the rotation. Choose **Dismiss** to clear the current result or **Never show** to hide future summaries. Clear **Never show Raphael results** in settings to restore them. Open **Raphael** for the full comparison.
+Under **Details > Raphael rotation**, **Last comparison** shows step counts, quality scores and the difference beneath the rotation. Choose **Dismiss** to clear the current result or **Never show** to hide future summaries. Clear **Never show Raphael results** in settings to restore them. Open **Raphael** for the full comparison.
 
 The comparison replays the fixed actions with actual initial quality, resources and the last condition seen at each step from step one. Rerolls and timed effects may have produced different conditions in a real macro run. Missing steps assume Normal or a forced transition and are labelled. A craft closed without a terminal snapshot remains unconfirmed.
 
@@ -180,13 +180,13 @@ The comparison is kept in memory for the matching recipe until replaced.
 
 ## Overlay and appearance
 
-Use the gear for settings, the clock for conditions and **Stats** for activity. Right-click the title bar to collapse or restore the overlay. Collapsing keeps Auto running. Closing the overlay stops Auto and hides it for the current craft. Use `/craftpivot` to reopen.
+Use the gear for settings. Expand **Details** to access the clock for conditions and **Stats** for activity. Right-click the title bar to collapse or restore the overlay. Collapsing keeps Auto running. Closing the overlay stops Auto and hides it for the current craft. Use `/craftpivot` to reopen.
 
 In **Appearance**, choose Dalamud blue, Iris, Ember or Sea glass. Preview your changes using the quality slider. Name custom themes, reset individual colours, and exchange themes with CC Daily Goal and Workshoppa using the clipboard. Save commits the palette and library. Cancel or close discards pending edits. The progress tracks move from red through gold to green near the target and turn pink on completion.
 
 ## Activity and performance
 
-Open **Stats** or `/craftpivot perf`. Session and All time show active manual and Auto duration, confirmed outcomes, maximum and average quality, steps, confirmed food and medicine use, Stellar actions, delineations and solver cost. Select one recipe or all recipes.
+Open **Details > Stats** or `/craftpivot perf`. Session and All time show active manual and Auto duration, confirmed outcomes, maximum and average quality, steps, confirmed food and medicine use, Stellar actions, delineations and solver cost. Select one recipe or all recipes.
 
 Performance compares up to the latest ten full successful crafts with the previous ten in a rolling 20-craft session sample. Use **Copy report** to copy the selected view.
 
