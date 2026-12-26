@@ -10,6 +10,40 @@ internal readonly record struct Supply(uint ActionId, string Name, int Status, i
         (param == HqEffect + 10000 || !HighQuality && param == Effect);
 }
 
+internal static class BatchCount
+{
+    internal static int? Parse(string text)
+    {
+        int value = 0;
+        bool digits = false;
+        foreach (char c in text)
+        {
+            if (char.IsWhiteSpace(c) || c is ',' or '.' or '\'') continue;
+            if (!char.IsAsciiDigit(c) || value > 99999) return null;
+            digits = true;
+            value = value * 10 + c - '0';
+        }
+        return digits ? value : null;
+    }
+
+    internal static int Clamp(int count, int? limit) => limit == 0 ? 0 : Math.Clamp(count, 1, limit ?? 1);
+    internal static int FromInput(string text, int? limit)
+    {
+        int value = 0;
+        foreach (char digit in text)
+        {
+            if (!char.IsAsciiDigit(digit)) return Clamp(1, limit);
+            if (value > (int.MaxValue - 9) / 10) return Clamp(int.MaxValue, limit);
+            value = value * 10 + digit - '0';
+        }
+        return Clamp(value, limit);
+    }
+
+    internal static bool Fits(float left, float leftWidth, float quick, float right, float scale) =>
+        scale > 0 && leftWidth > 0 && quick >= left + leftWidth * scale - scale && quick < right &&
+        (right - left) / scale - leftWidth is >= 112 and <= 240;
+}
+
 internal enum GearAction { Ready, Stop, SelfRepair, Mender, Extract }
 internal readonly record struct GearPolicy(bool Extract, bool Repair, bool Npc, int Minimum)
 {
@@ -114,7 +148,7 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
     internal readonly ulong Character = character;
     internal readonly Supply? Food = food, Medicine = medicine;
     internal readonly bool UseAuto = useAuto;
-    internal readonly int Total = Math.Clamp(count, 1, 999);
+    internal readonly int Total = Math.Max(count, 1);
     internal int Done { get; private set; }
     internal bool Live { get; private set; }
     internal bool Returning { get; private set; }

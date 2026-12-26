@@ -3,7 +3,7 @@
     "Author": "Solterax",
     "Name": "Craft Pivot",
     "InternalName": "CraftPivot",
-    "AssemblyVersion": "0.20.14.0",
+    "AssemblyVersion": "0.20.15.0",
     "Description": "Start Crafting supports a repeat count and saved inventory food and medicine. Compare a local Raphael CLI macro in /craftpivot raphael and choose fastest, custom or macro timing. Open a normal or Cosmic recipe to preview it. Use next step executes one suggestion during synthesis. Compares touch combos with condition opportunities and lets you cap each Stellar action per craft. Use /craftpivot for settings and Appearance, /craftpivot stats for conditions and activity, or /craftpivot perf for performance. Specialist delineation spending is opt-in. Experimental estimates. Start Auto for one craft or follow suggestions manually. Use /craftpivot stop to stop.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/Solterax/CraftPivot",
@@ -19,9 +19,9 @@
     "LoadPriority": 0,
     "Punchline": "Recalculate crafting rotations after every step, including Cosmic Exploration.",
     "AcceptsFeedback": true,
-    "LastUpdate": "1798309159",
-    "Changelog": "Check gear before each craft. Optional materia extraction, self-repair or nearby NPC repair with Mapping The Realm. Stop with a reason if gear remains broken or below the repair threshold. Settings moved beside Simulate.",
-    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.20.14/CraftPivot-plugin.zip",
-    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.20.14/CraftPivot-plugin.zip"
+    "LastUpdate": "1798309611",
+    "Changelog": "Use QS and the new batch controls beside Trial Synthesis. Max and typed quantities respect available attempts. Start Auto, Simulate and settings now share the first row above food and medicine.",
+    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.20.15/CraftPivot-plugin.zip",
+    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.20.15/CraftPivot-plugin.zip"
   }
 ]

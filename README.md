@@ -30,14 +30,14 @@ Craft Pivot recommends the next crafting action in Final Fantasy XIV. It recalcu
 
 Craft Pivot follows the normal or Cosmic crafting log. It opens on the right when space permits and switches to the left when there is more room there. During crafting, the panel follows the game’s synthesis window. The game shows progress and quality, and Craft Pivot shows the next action. Expand **Details** for the forecast, condition odds, delineations, statistics and rotations. Open **Details > Raphael rotation** for macro controls, steps and the last comparison. The section starts collapsed and loading a solution preserves your choice.
 
-1. Select the recipe, assign materials and set **Craft X times** to 1–999. The count resets to one when the batch ends.
+1. Select the recipe and assign materials. Set the number of crafts with **-**, the quantity field, **+** or **Max**. The limit comes from the crafting log’s available attempts. The count resets when you change recipes or finish a batch.
 2. Optionally enable **Use food and medicine** and choose both items from your inventory.
 3. Enable **Start Auto with each craft** for automatic execution, or leave it off for manual play. This preference persists.
 4. Click **Start Crafting** in the game log. Craft Pivot checks your buffs before synthesis and begins solving on step one.
 
 **Job switching.** If the recipe needs another job, **Start Crafting** equips the first valid saved gearset for that job with its main tool available. Craft Pivot waits for the job change and rechecks the recipe before using supplies or starting synthesis. Browsing recipes leaves your gear alone. If the game disables Synthesize for the wrong job, use **Start Crafting** on the overlay.
 
-**Synthesize button.** Craft Pivot replaces the standard Synthesize button while its controls are active in either crafting log. Quick Synthesis stays unchanged. When the game disables Synthesize or the button cannot be identified, use **Start Crafting** on the overlay. Clear **Replace Synthesize with Start Crafting** in settings to keep the two buttons separate.
+**Synthesize button.** Craft Pivot replaces the standard Synthesize button while its controls are active in either crafting log. In the regular log, **QS** opens the game’s Quick Synthesis dialog. The batch controls sit between Trial Synthesis and Start Crafting. Cosmic recipes and unsupported layouts show the quantity controls in the side panel. When the game disables Synthesize or the button cannot be identified, use **Start Crafting** on the overlay. Clear **Replace Synthesize with Start Crafting** in settings to keep the two buttons separate.
 
 **Trial Synthesis.** Clicking the crafting log’s Trial Synthesis button switches to the required saved gearset before opening settings. This first click does not use items or begin a craft. Choose starting quality and the normal-condition option in the trial dialog. **Start Crafting** runs a trial using those settings, including repeats. Trial starts use the same Auto and supply preferences. Enabled food and medicine spend real items even during trials. After both buffs are active, Craft Pivot reopens the dialog and submits your saved trial settings automatically. No recipe ingredients are needed.
 
@@ -80,7 +80,7 @@ Game locks and confirmation always apply. Longer waits can reduce Material Mirac
 
 ## Simulate a recipe
 
-Select the recipe with its crafting job equipped. Click **Simulate** beside **Craft X times**, enter 1–50,000 attempts and click **Run simulation**.
+Select the recipe with its crafting job equipped. Click **Simulate** beside **Start Auto with each craft**, enter 1–50,000 attempts and click **Run simulation**.
 
 Each trial uses current stats, active buffs, the starting quality from the Raphael tab (zero by default), available delineations and permitted duty charges. Activate food and medicine first to include their effects. The simulator checks a matching Raphael rotation when enabled.
 

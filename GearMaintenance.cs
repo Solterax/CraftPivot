@@ -123,21 +123,6 @@ public sealed unsafe partial class Plugin
         return false;
     }
 
-    private static bool PressGearButton(AtkUnitBase* window, AtkComponentButton* button)
-    {
-        if (button == null || !button->IsEnabled || !HasStartEvent(window, button, null)) return false;
-        for (var e = button->OwnerNode->AtkResNode.AtkEventManager.Event; e != null; e = e->NextEvent)
-        {
-            if (e->State.EventType != AtkEventType.ButtonClick || e->Listener != (AtkEventListener*)window ||
-                (e->State.StateFlags & AtkEventStateFlags.IsGlobalEvent) != 0) continue;
-            AtkEvent copy = *e;
-            AtkEventData eventData = default;
-            e->Listener->ReceiveEvent(AtkEventType.ButtonClick, (int)e->Param, &copy, &eventData);
-            return true;
-        }
-        return false;
-    }
-
     private void TickMaintenance(Preparation p, long now)
     {
         var m = maintenance!;
@@ -206,14 +191,14 @@ public sealed unsafe partial class Plugin
                 if (npc && repair->TotalRepairCost > inv->GetInventoryItemCount(1))
                 { GearFailure("Not enough gil for the mender."); return; }
                 m.Window = window->Id;
-                if (!PressGearButton(window, ((AddonRepair*)window)->RepairAllButton)) return;
+                if (!PressNativeButton(window, ((AddonRepair*)window)->RepairAllButton)) return;
                 m.Wait(Phase.ConfirmRepair, now, "Could not confirm Repair All. Check gear, repair requirements and funds.");
                 return;
             case Phase.ConfirmRepair:
                 if (window == null || window->Id != m.Window || repair == null || repair->UseSelfRepair == npc ||
                     repair->Filter != AgentRepair.ItemFilter.Equipped) return;
                 if (yes == null || repair->DialogAddonId != yes->Id) return;
-                if (!PressGearButton(yes, ((AddonSelectYesno*)yes)->YesButton)) return;
+                if (!PressNativeButton(yes, ((AddonSelectYesno*)yes)->YesButton)) return;
                 m.Wait(Phase.Verify, now, npc ? "Mender repair did not restore gear to the minimum." :
                     "Gear still below minimum. Check dark matter and repair job levels.");
                 return;
@@ -242,7 +227,7 @@ public sealed unsafe partial class Plugin
                 if (selected == null || selected->Container != InventoryType.EquippedItems || selected->Slot != m.Slot ||
                     selected->ItemId != m.Item || selected->SpiritbondOrCollectability < 10000)
                 { GearFailure("Selected extraction item changed."); return; }
-                if (!PressGearButton(&dialog->AtkUnitBase, dialog->YesButton)) return;
+                if (!PressNativeButton(&dialog->AtkUnitBase, dialog->YesButton)) return;
                 m.Wait(Phase.Verify, now, "Spiritbond did not reset. Check inventory space and extraction requirements.");
                 return;
             case Phase.Verify:

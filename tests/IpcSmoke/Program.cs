@@ -104,6 +104,14 @@ unsafe
     click.Node = (AtkResNode*)&owner;
     click.Param = 42;
     Check(matches(&log, &button, null) && matches(&log, &button, &click));
+    var press = typeof(Plugin).GetMethod("PressNativeButton", BindingFlags.Static | BindingFlags.NonPublic)!
+        .CreateDelegate<PressButton>();
+    AtkEventListener.AtkEventListenerVirtualTable table = default;
+    table.ReceiveEvent = &NativeClick.Receive;
+    click.Listener->VirtualTable = &table;
+    Check(!press(&log, &button) && NativeClick.Count == 0);
+    owner.AtkResNode.NodeFlags |= NodeFlags.Enabled;
+    Check(press(&log, &button) && NativeClick.Count == 1 && NativeClick.Param == 42);
     var copy = click;
     Check(matches(&log, &button, &copy));
     copy.Node = (AtkResNode*)&other;
@@ -112,9 +120,23 @@ unsafe
     copy.Param++;
     Check(!matches(&log, &button, &copy));
     click.State.EventType = AtkEventType.MouseOver;
+    Check(!press(&log, &button) && NativeClick.Count == 1);
     Check(!matches(&log, &button, &click));
 }
 Console.WriteLine("Synthesis button event filtering and listener cleanup passed.");
+
+unsafe delegate bool PressButton(AtkUnitBase* addon, AtkComponentButton* button);
+static unsafe class NativeClick
+{
+    internal static int Count, Param;
+    [System.Runtime.InteropServices.UnmanagedCallersOnly]
+    internal static void Receive(AtkEventListener* listener, AtkEventType type, int param, AtkEvent* click, AtkEventData* data)
+    {
+        if (type != AtkEventType.ButtonClick || listener != click->Listener) return;
+        Count++;
+        Param = param;
+    }
+}
 
 unsafe delegate bool MatchesStart(AtkUnitBase* addon, AtkComponentButton* button, AtkEvent* click);
 

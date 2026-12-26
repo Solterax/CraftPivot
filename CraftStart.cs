@@ -129,12 +129,10 @@ public sealed unsafe partial class Plugin
     private void PreparationControls(long now)
     {
         ImGui.BeginDisabled(preparation != null);
-        float spacing = ImGui.GetStyle().ItemSpacing.X;
-        float group = ImGui.CalcTextSize("Simulate").X + ImGui.GetStyle().FramePadding.X * 2 + spacing + ImGui.GetFrameHeight();
-        float available = Width - group - spacing - ImGui.CalcTextSize("Craft X times").X - ImGui.GetStyle().ItemInnerSpacing.X;
-        ImGui.SetNextItemWidth(Math.Clamp(available, Unit * 6, Unit * 10));
-        if (ImGui.InputInt("Craft X times", ref craftCount)) craftCount = Math.Clamp(craftCount, 1, 999);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Number of syntheses. Repeats only after a confirmed finish.");
+        bool edit = ImGui.Checkbox("Start Auto with each craft", ref config.AutoOnStart);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Applies to Start Crafting only. Runs the selected number of crafts.");
+        float group = ImGui.CalcTextSize("Simulate").X + ImGui.GetStyle().FramePadding.X * 2
+            + ImGui.GetStyle().ItemSpacing.X + ImGui.GetFrameHeight();
         Right(group);
         if (Button("Simulate")) OpenStats(5);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Test this recipe without crafting or spending items.");
@@ -142,7 +140,7 @@ public sealed unsafe partial class Plugin
         ImGui.SameLine();
         if (ToolIcon(true)) settings = !settings;
         ImGui.BeginDisabled(preparation != null);
-        bool edit = ImGui.Checkbox("Use food and medicine", ref config.UseSupplies);
+        edit |= ImGui.Checkbox("Use food and medicine", ref config.UseSupplies);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Start Crafting uses missing buffs only. Different active buffs may be replaced.");
         if (config.UseSupplies)
         {
@@ -150,8 +148,11 @@ public sealed unsafe partial class Plugin
             edit |= SupplyCombo("Food", 48, ref config.Food);
             edit |= SupplyCombo("Medicine", 49, ref config.Medicine);
         }
-        edit |= ImGui.Checkbox("Start Auto with each craft", ref config.AutoOnStart);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Applies to Start Crafting only. Runs the selected number of crafts.");
+        if (!inlineCount && preparation == null && context.Selection != null && TrialDialog() == null)
+        {
+            float scale = Unit / 11;
+            QuantityControls(Math.Min(Width, 126 * scale), ImGui.GetFrameHeight(), scale);
+        }
         ImGui.EndDisabled();
         if (edit) { prepError = null; pi.SavePluginConfig(config); }
         if (preparation is { } prep) ImGui.TextWrapped(prep.Message);
@@ -186,7 +187,14 @@ public sealed unsafe partial class Plugin
             prepError = "Select both food and medicine first.";
             return;
         }
-        var start = new Preparation(recipe, player.GameObjectId, food, medicine, config.AutoOnStart, now, count ?? craftCount, trial)
+        int requestedCount = count ?? (countRecipe == recipe.Id ? craftCount : 1);
+        if (trial == null)
+        {
+            int? limit = AvailableCrafts(recipe);
+            if (limit == 0) { prepError = "No crafts available. Check your materials."; return; }
+            requestedCount = BatchCount.Clamp(requestedCount, limit);
+        }
+        var start = new Preparation(recipe, player.GameObjectId, food, medicine, config.AutoOnStart, now, requestedCount, trial)
         { Gear = new(config.ExtractMateria, config.RepairGear, config.RepairAtMender, config.RepairBelow) };
         uint job = row.CraftType.RowId + 8;
         if (player.ClassJob.RowId != job)

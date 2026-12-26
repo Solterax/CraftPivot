@@ -4,6 +4,18 @@ static class PreparationChecks
 {
     internal static void Run(Action<bool, string> check)
     {
+        check(BatchCount.Parse("5") == 5 && BatchCount.Parse("0") == 0, "read available attempts");
+        check(BatchCount.Parse("1,234") == 1234 && BatchCount.Parse("1.234") == 1234 &&
+            BatchCount.Parse("1\u202f234") == 1234, "localized inventory counts");
+        check(BatchCount.Parse("5/6") == null && BatchCount.Parse("-") == null && BatchCount.Parse("") == null,
+            "do not combine unrelated counters");
+        check(BatchCount.FromInput("12", 5) == 5 && BatchCount.FromInput("3", 5) == 3 &&
+            BatchCount.FromInput("99999999999999999", 5) == 5, "typing and pasting respect available attempts");
+        check(BatchCount.Clamp(5, 2) == 2 && BatchCount.Clamp(1, 0) == 0 &&
+            BatchCount.Clamp(0, 5) == 1 && BatchCount.Clamp(5, null) == 1, "inventory update and zero availability");
+        foreach (float scale in new[] { .8f, 1f, 1.5f, 2f })
+            check(BatchCount.Fits(31 * scale, 35, 92 * scale, 206 * scale, scale), "buttons fit at game scale");
+        check(!BatchCount.Fits(31, 35, 92, 130, 1) && !BatchCount.Fits(0, 0, 0, 0, 0), "invalid layout falls back");
         var disabled = default(GearPolicy);
         var self = new GearPolicy(true, true, false, 30);
         var npc = self with { Npc = true };

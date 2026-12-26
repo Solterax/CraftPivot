@@ -97,6 +97,21 @@ public sealed unsafe partial class Plugin
         button->SetText(StartLabel);
     }
 
+    private static bool PressNativeButton(AtkUnitBase* window, AtkComponentButton* button)
+    {
+        if (window == null || button == null || button->OwnerNode == null || !button->IsEnabled || !HasStartEvent(window, button, null)) return false;
+        for (var e = button->OwnerNode->AtkResNode.AtkEventManager.Event; e != null; e = e->NextEvent)
+        {
+            if (e->State.EventType != AtkEventType.ButtonClick || e->Listener != (AtkEventListener*)window ||
+                (e->State.StateFlags & AtkEventStateFlags.IsGlobalEvent) != 0) continue;
+            AtkEvent copy = *e;
+            AtkEventData eventData = default;
+            e->Listener->ReceiveEvent(AtkEventType.ButtonClick, (int)e->Param, &copy, &eventData);
+            return true;
+        }
+        return false;
+    }
+
     private static bool HasStartEvent(AtkUnitBase* addon, AtkComponentButton* button, AtkEvent* click)
     {
         if (button->OwnerNode == null) return false;

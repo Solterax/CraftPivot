@@ -15,7 +15,7 @@ Prefix each name with `CraftPivot.V1.`. The return type is the last generic argu
 | --- | --- | --- | --- |
 | `ApiVersion` | None | `int` | Returns `1`. |
 | `GetState` | None | `string` | Read [live state](#live-state) as JSON. |
-| `StartCrafting` | `uint recipeId`, `int count` | `bool` | Prepare 1–999 syntheses of the selected recipe. |
+| `StartCrafting` | `uint recipeId`, `int count` | `bool` | Request 1–999 syntheses. The crafting log’s available attempts cap the batch. If the count is unavailable, Craft Pivot limits the batch to one. |
 | `StartAuto` | `uint recipeId`, `int step` | `bool` | Enable Auto for the current synthesis. |
 | `UseNextStep` | `uint recipeId`, `int step` | `bool` | Send one action and await game confirmation. |
 | `Stop` | None | `bool` | Stop Auto, preparation and future repeats. |

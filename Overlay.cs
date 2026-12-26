@@ -127,6 +127,7 @@ public sealed partial class Plugin
         try
         {
             Statistics();
+            DrawBatchRow();
             // Follow the active game window even between recipe and solver polls.
             var anchor = ReadAnchorBounds();
             if (settings || maintenance != null || context.Show(anchor.HasValue, config.AutoShow, auto.Running || preparation != null))
