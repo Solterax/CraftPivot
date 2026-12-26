@@ -1,5 +1,7 @@
 # Craft Pivot
 
+[Dalamud IPC v1 reference and C# example](IPC.md)
+
 A live crafting advisor for Dalamud API 15. Install Craft Pivot from [Solterax's repository](https://raw.githubusercontent.com/Solterax/DalamudPlugins/main/pluginmaster.json). Type `/craftpivot` to open settings. The panel opens when you select a recipe in the standard or Cosmic crafting log. It shows recipe details before synthesis and stays open for live advice during the craft. The gear lets you turn automatic display off. Try Trial Synthesis first. Use manual advice or click **Start Auto**. Auto defaults to off and ends with the synthesis. Use **Stop Auto** or `/craftpivot stop` to cancel. Auto waits for action availability, animation locks and a fresh snapshot. It stops on rejection or unconfirmed actions. Only **Start Crafting** can begin a batch or use your selected consumables.
 
 ## Simulate a recipe

@@ -153,7 +153,7 @@ public sealed unsafe partial class Plugin
         prepError = message;
     }
 
-    private void BeginPreparation(Preview recipe, long now)
+    private void BeginPreparation(Preview recipe, long now, int? count = null)
     {
         prepRecipe = recipe.Id;
         prepError = null;
@@ -165,7 +165,7 @@ public sealed unsafe partial class Plugin
             prepError = "Select both food and medicine first.";
             return;
         }
-        preparation = new(recipe, player.GameObjectId, food, medicine, config.AutoOnStart, now, craftCount);
+        preparation = new(recipe, player.GameObjectId, food, medicine, config.AutoOnStart, now, count ?? craftCount);
     }
 
     private void TickPreparation(long now, State? liveState)

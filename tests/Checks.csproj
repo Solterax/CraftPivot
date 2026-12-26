@@ -5,5 +5,5 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
-  <ItemGroup><Compile Include="../Simulation.cs;../Solver.cs;../Expert.cs;../ExpertClose.cs;../ExpertRisk.cs;../ExpertFinish.cs;../Preparation.cs;../Raphael.cs;../RaphaelCache.cs;../ReliableRotation.cs;../Completion.cs;../Resin.cs;../AutoGate.cs;../CraftContext.cs;../Conditions.cs;../Lookahead.cs;../Specialist.cs;../Activity.cs;../GoalBar.cs;../Theme.cs;../SharedTheme.cs" /></ItemGroup>
+  <ItemGroup><Compile Remove="IpcSmoke/**/*.cs" /><Compile Include="../Simulation.cs;../Solver.cs;../Expert.cs;../ExpertClose.cs;../ExpertRisk.cs;../ExpertFinish.cs;../Preparation.cs;../Raphael.cs;../RaphaelCache.cs;../ReliableRotation.cs;../Completion.cs;../Resin.cs;../AutoGate.cs;../CraftContext.cs;../Conditions.cs;../Lookahead.cs;../Specialist.cs;../Activity.cs;../GoalBar.cs;../Theme.cs;../SharedTheme.cs" /></ItemGroup>
 </Project>

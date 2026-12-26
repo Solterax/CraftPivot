@@ -71,7 +71,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     private static readonly uint[] Quests = [67979, 68153, 68132, 68137, 68147, 67969, 67974, 68142];
 
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, IGameGui gui, IObjectTable objects,
-        IDataManager data, IPluginLog log, ICondition conditions)
+        IDataManager data, IPluginLog log, ICondition conditions, IFramework framework)
     {
         this.conditions = conditions; this.pi = pi; this.commands = commands; this.gui = gui; this.objects = objects; this.data = data; this.log = log;
         config = pi.GetPluginConfig() as Config ?? new();
@@ -79,6 +79,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         savedTheme = new(config.ThemeColours);
         activity = new(pi.GetPluginConfigDirectory());
         rotationCache = new(pi.GetPluginConfigDirectory());
+        RegisterIpc(framework);
         commands.AddHandler("/craftpivot", new CommandInfo((_, args) => { if (SimulationCommand(args)) return; if (args.Trim().Equals("stop", StringComparison.OrdinalIgnoreCase)) StopCrafting(); else if (args.Trim().Equals("stats", StringComparison.OrdinalIgnoreCase)) OpenStats(); else if (args.Trim().Equals("perf", StringComparison.OrdinalIgnoreCase)) OpenStats(3); else if (args.Trim().Equals("raphael", StringComparison.OrdinalIgnoreCase)) OpenStats(4); else if (settings) settings = false; else Open(); }) { HelpMessage = "Settings and advice. Use /craftpivot simulate 100 for trials, /craftpivot stats for condition rates or /craftpivot stop to cancel Auto." });
         pi.UiBuilder.OpenConfigUi += Open;
         pi.UiBuilder.OpenMainUi += Open;
@@ -87,6 +88,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     private void Open() { settings = true; context.Dismissed = false; nextCollapsed = false; }
     public void Dispose()
     {
+        UnregisterIpc();
         pi.UiBuilder.Draw -= Draw;
         pi.UiBuilder.OpenConfigUi -= Open;
         pi.UiBuilder.OpenMainUi -= Open;
@@ -146,6 +148,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
             activity.Close();
             context.Update(player == null ? null : ReadSelection(), false, Environment.TickCount64);
             lastStep = recipeId = 0;
+            resultRecorded = false;
             return null;
         }
         context.Update(null, true, Environment.TickCount64);
@@ -171,6 +174,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
             lastExpertStep = null;
             observeRun = 0;
             recipeId = (int)id;
+            resultRecorded = false;
             miracles.Reset(); steady.Reset();
         }
         lastStep = step;
@@ -185,7 +189,13 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         if (goal <= v[5].Int || v[7].Int <= 0)
         {
             FinishComparison(v[5].Int, v[9].Int);
-            ConfirmCraft(id, v[5].Int >= goal && v[9].Int >= requiredQuality);
+            bool success = v[5].Int >= goal && v[9].Int >= requiredQuality;
+            if (!resultRecorded)
+            {
+                lastResult = new((lastResult?.Sequence ?? 0) + 1, id, success, v[9].Int, quality, step);
+                resultRecorded = true;
+            }
+            ConfirmCraft(id, success);
             bool qualityApplies = recipe.CanHq || recipe.ItemResult.Value.AlwaysCollectable || recipe.Number == 0 || requiredQuality > 0;
             activity.Finish((int)id, v[5].Int >= goal && v[9].Int >= requiredQuality, v[9].Int, qualityApplies ? quality : 0);
             return null;

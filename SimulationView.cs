@@ -30,7 +30,7 @@ public sealed unsafe partial class Plugin
         return true;
     }
 
-    private SimulationInput CaptureSimulation()
+    private SimulationInput CaptureSimulation(int count)
     {
         if (context.Selection is not { } preview || context.Live)
             throw new InvalidOperationException("Select a recipe in the crafting log before starting a simulation.");
@@ -56,15 +56,15 @@ public sealed unsafe partial class Plugin
             config.PreferRaphael && macro?.Input == input ? macro : null,
             config.ExperimentalExpertSearch, specialist, stock,
             available.Miracles, available.Steady,
-            config.TimingMode, config.IntervalMs, simulationCount, Random.Shared.Next(int.MaxValue - Simulation.MaxCount));
+            config.TimingMode, config.IntervalMs, count, Random.Shared.Next(int.MaxValue - Simulation.MaxCount));
     }
 
-    private void StartSimulation()
+    private void StartSimulation(int? count = null)
     {
         if (Simulating) return;
         try
         {
-            var input = CaptureSimulation();
+            var input = CaptureSimulation(count ?? simulationCount);
             simulationCancel?.Dispose();
             simulationCancel = new();
             var token = simulationCancel.Token;
