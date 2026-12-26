@@ -127,15 +127,11 @@ public sealed partial class Plugin
         try
         {
             Statistics();
-            // The game can hide the log between recipe polls. Check the actual addon on every draw.
-            var log = ReadLogBounds();
-            if (settings || context.Show(log.HasValue, config.AutoShow, auto.Running || preparation != null))
-                DrawOverlay(now, log);
-            else
-            {
-                wasLive = false;
-                if (preparation == null) previewPosition = null;
-            }
+            // Follow the active game window even between recipe and solver polls.
+            var anchor = ReadAnchorBounds();
+            if (settings || context.Show(anchor.HasValue, config.AutoShow, auto.Running || preparation != null))
+                DrawOverlay(now, anchor);
+            else wasLive = false;
             if (draft != null) DrawAppearance(draft);
         }
         finally
@@ -147,9 +143,8 @@ public sealed partial class Plugin
 
     private float previewHeight, liveHeight;
     private bool wasLive;
-    private Vector2? previewPosition;
 
-    private void DrawOverlay(long now, LogBounds? logBounds)
+    private void DrawOverlay(long now, AnchorBounds? anchor)
     {
         var visible = true;
         var viewport = ImGui.GetMainViewport();
@@ -158,24 +153,16 @@ public sealed partial class Plugin
         float maxHeight = area.Y * .95f;
         bool live = context.Live;
         var flags = live ? ImGuiWindowFlags.None : ImGuiWindowFlags.AlwaysAutoResize;
-        if (logBounds is { } log)
+        float height = live ? Math.Min(maxHeight, liveHeight > 0 ? liveHeight : Unit * 29) : previewHeight;
+        if (anchor is { } window)
         {
             var origin = viewport.WorkPos - viewport.Pos;
-            var bounds = new LogBounds(log.X - origin.X, log.Y - origin.Y, log.Width);
-            var (x, y) = bounds.Attach(area.X, area.Y, width, previewHeight, Unit * .35f);
-            previewPosition = viewport.WorkPos + new Vector2(x, y);
-            ImGui.SetNextWindowPos(previewPosition.Value);
+            var bounds = new AnchorBounds(window.X - origin.X, window.Y - origin.Y, window.Width);
+            var (x, y) = bounds.Attach(area.X, area.Y, width, height, Unit * .35f);
+            ImGui.SetNextWindowPos(viewport.WorkPos + new Vector2(x, y));
             flags |= ImGuiWindowFlags.NoMove;
         }
-        if (live && !wasLive)
-        {
-            float height = Math.Min(maxHeight, liveHeight > 0 ? liveHeight : Unit * 42);
-            var size = new Vector2(width, height);
-            ImGui.SetNextWindowSize(size);
-            if (previewPosition is { } pos)
-                ImGui.SetNextWindowPos(Vector2.Clamp(pos, viewport.WorkPos, viewport.WorkPos + area - size));
-            previewPosition = null;
-        }
+        if (live && !wasLive) ImGui.SetNextWindowSize(new Vector2(width, height));
         wasLive = live;
         ImGui.SetNextWindowSizeConstraints(new Vector2(width, live ? Math.Min(maxHeight, Unit * 24) : 0), new Vector2(width, maxHeight));
         ImGui.SetNextWindowBgAlpha(1);
@@ -194,9 +181,9 @@ public sealed partial class Plugin
             {
                 liveHeight = ImGui.GetWindowSize().Y;
                 // Keep the action row anchored while the solver recalculates.
-                if (ImGui.BeginChild("##header", new Vector2(0, 8 * ImGui.GetTextLineHeightWithSpacing()), false))
+                if (ImGui.BeginChild("##header", new Vector2(0, 3 * ImGui.GetTextLineHeightWithSpacing()), false))
                 {
-                    if (snapshot is { } x) Advice(x.R, x.S);
+                    if (snapshot is { } x) Advice(x.S);
                     else
                     {
                         ImGui.TextDisabled("Waiting for craft data...");
@@ -395,16 +382,13 @@ public sealed partial class Plugin
         }
     }
 
-    private void Advice(RecipeStats r, State s)
+    private void Advice(State s)
     {
         var plan = pending is { IsCompletedSuccessfully: true } ? pending.Result : null;
         var status = pending == null || !pending.IsCompleted ? "Recalculating..." : "No reliable finish found";
         Pair(plan == null ? status : Solver.Name(plan.Moves[0]), $"Step {s.Step}   ·   {s.Condition}", Gold, Colours[Tone.Streak]);
         StepReason(plan);
         Pair($"{s.Cp} CP   ·   {s.D} durability", $"Inner Quiet {s.IQ}", Muted, Muted);
-        Divider();
-        Gauge("Progress", s.P, r.Goal);
-        Gauge("Quality", s.Q, r.Target);
     }
 
     private void Forecast(RecipeStats r, State s)

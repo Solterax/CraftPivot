@@ -2,7 +2,7 @@ namespace CraftPivot;
 
 internal readonly record struct Preview(uint Id, string Name, int Difficulty, int Quality, int Durability, bool Cosmic);
 
-internal readonly record struct LogBounds(float X, float Y, float Width)
+internal readonly record struct AnchorBounds(float X, float Y, float Width)
 {
     internal (float X, float Y) Attach(float screenWidth, float screenHeight, float width, float height, float gap)
     {
@@ -18,6 +18,12 @@ internal sealed class CraftContext
 {
     internal Preview? Selection { get; private set; }
     internal bool Live { get; private set; }
+    internal string? AnchorAddon => Live ? "Synthesis" : Selection?.Cosmic switch
+    {
+        true => "WKSRecipeNotebook",
+        false => "RecipeNote",
+        null => null
+    };
     internal bool Dismissed { get; set; }
     public void Update(Preview? selection, bool live)
     {

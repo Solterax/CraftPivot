@@ -11,13 +11,13 @@ public sealed unsafe partial class Plugin
     private readonly CraftContext context = new();
     private MissionActions mission;
 
-    private LogBounds? ReadLogBounds()
+    private AnchorBounds? ReadAnchorBounds()
     {
-        if (context.Selection is not { } recipe) return null;
-        var addon = (AtkUnitBase*)gui.GetAddonByName(recipe.Cosmic ? "WKSRecipeNotebook" : "RecipeNote").Address;
+        if (context.AnchorAddon is not { } name) return null;
+        var addon = (AtkUnitBase*)gui.GetAddonByName(name).Address;
         if (addon == null || !addon->IsVisible || !addon->IsReady) return null;
         float width = addon->GetScaledWidth(true);
-        return width > 0 ? new LogBounds(addon->X, addon->Y, width) : null;
+        return width > 0 ? new AnchorBounds(addon->X, addon->Y, width) : null;
     }
 
     private Preview? ReadSelection()

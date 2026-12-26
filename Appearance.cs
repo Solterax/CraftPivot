@@ -149,21 +149,20 @@ public sealed partial class Plugin
                 Pair("Byregot's Blessing", "Good", edit[Tone.Reward], edit[Tone.Met]);
                 Pair("241 CP   ·   35 durability", "IQ 10", edit[Tone.Muted], edit[Tone.Muted]);
                 Divider();
-                Gauge("Progress", 7182, 7200);
-                Gauge("Quality", 241 * previewProgress, 24100);
-                Divider();
                 Pair("Material Miracle", "12s", edit[Tone.Text], edit[Tone.Streak]);
-                Pair("Next step", "Good 16.7%", edit[Tone.Muted], edit[Tone.Muted]);
+                Pair("Next condition", "Good 16.7%", edit[Tone.Muted], edit[Tone.Muted]);
                 Divider();
                 Button("Start Auto##preview");
                 Right(ImGui.CalcTextSize("Stats").X);
                 ImGui.TextColored(edit[Tone.Controls], "Stats");
+                Divider();
+                Gauge("Simulations", previewProgress, 100);
             }
             ImGui.EndChild();
         }
         finally { ImGui.PopStyleVar(); ImGui.PopStyleColor(Palette.Length); }
-        ImGui.TextUnformatted("Preview quality");
+        ImGui.TextUnformatted("Preview simulation progress");
         ImGui.SetNextItemWidth(26 * s);
-        ImGui.SliderInt("##sampleQuality", ref previewProgress, 0, 100, "%d%%", ImGuiSliderFlags.AlwaysClamp);
+        ImGui.SliderInt("##sampleProgress", ref previewProgress, 0, 100, "%d%%", ImGuiSliderFlags.AlwaysClamp);
     }
 }

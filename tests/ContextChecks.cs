@@ -4,15 +4,17 @@ static class ContextChecks
 {
     internal static void Run(Action<bool, string> check)
     {
-        check(new LogBounds(100, 50, 700).Attach(1600, 900, 400, 300, 6) == (806, 50), "follow log on right");
-        check(new LogBounds(700, 750, 800).Attach(1600, 900, 400, 300, 6) == (294, 600), "left fallback and bottom clamp");
-        check(new LogBounds(250, -20, 700).Attach(1000, 700, 400, 380, 6) == (0, 0), "narrow screen uses larger left margin");
-        check(new LogBounds(50, 30, 700).Attach(1000, 700, 400, 380, 6) == (600, 30), "narrow screen uses larger right margin");
+        check(new AnchorBounds(100, 50, 700).Attach(1600, 900, 400, 300, 6) == (806, 50), "follow log on right");
+        check(new AnchorBounds(700, 750, 800).Attach(1600, 900, 400, 300, 6) == (294, 600), "left fallback and bottom clamp");
+        check(new AnchorBounds(250, -20, 700).Attach(1000, 700, 400, 380, 6) == (0, 0), "narrow screen uses larger left margin");
+        check(new AnchorBounds(50, 30, 700).Attach(1000, 700, 400, 380, 6) == (600, 30), "narrow screen uses larger right margin");
         var context = new CraftContext();
         Preview normal = new(5, "Maple Lumber", 9, 100, 40, false);
         Preview cosmic = new(37987, "Archaeological Extraction Resin", 7200, 24100, 80, true);
         check(!context.Show(false), "idle overlay hidden");
+        check(context.AnchorAddon == null, "no idle anchor");
         context.Update(normal, false);
+        check(context.AnchorAddon == "RecipeNote", "standard preview follows log");
         check(context.Show(true) && context.Selection == normal && !context.Live, "standard selection");
         check(!context.Show(false), "hidden addon overrides cached recipe before next poll");
         check(!context.Show(true, autoShow: false), "respect disabled auto show");
@@ -20,14 +22,22 @@ static class ContextChecks
         context.Update(normal, false);
         check(!context.Show(true), "honour dismissal");
         context.Update(cosmic, false);
+        check(context.AnchorAddon == "WKSRecipeNotebook", "Cosmic preview follows notebook");
         check(context.Show(true) && context.Selection == cosmic, "Cosmic selection");
         context.Update(null, false);
         check(!context.Show(false), "hide immediately on Cosmic log close");
         check(!context.Show(false, running: true), "preparation cannot leave an idle panel behind");
         context.Update(null, true);
+        check(context.AnchorAddon == "Synthesis", "live advice follows synthesis after Cosmic log closes");
+        check(new AnchorBounds(20, 10, 376).Attach(1280, 900, 435, 435, 6) == (402, 10), "align with synthesis top right");
+        check(new AnchorBounds(870, 600, 376).Attach(1280, 900, 435, 435, 6) == (429, 465), "use live panel height when clamping");
         check(context.Show(false) && context.Live && context.Selection == null, "synthesis takes over");
         context.Update(null, false);
         check(!context.Show(false), "closed synthesis");
+        check(context.AnchorAddon == null, "release synthesis anchor");
+        context.Update(normal, false);
+        context.Update(null, true);
+        check(context.AnchorAddon == "Synthesis", "normal synthesis replaces log anchor");
         context.Update(normal, false);
         context.Update(null, false);
         check(!context.Show(false), "hide immediately on normal log close");
