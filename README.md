@@ -7,7 +7,7 @@ Craft Pivot recommends the next crafting action in Final Fantasy XIV. It recalcu
 ## Quick start
 
 1. Add [Solterax's repository](https://raw.githubusercontent.com/Solterax/DalamudPlugins/main/pluginmaster.json) to Dalamud and install **Craft Pivot**.
-2. Equip the crafting job and select a recipe in the standard or Cosmic crafting log. The panel opens automatically.
+2. Select a recipe in the standard or Cosmic crafting log. The panel opens automatically.
 3. Try **Trial Synthesis** first. Follow the highlighted action or click **Use next step** to send it once.
 4. To run the current synthesis automatically, click **Start Auto**. Auto is off by default.
 
@@ -34,6 +34,8 @@ Craft Pivot follows the normal or Cosmic crafting log. It opens on the right whe
 2. Optionally enable **Use food and medicine** and choose both items from your inventory.
 3. Enable **Start Auto with each craft** for automatic execution, or leave it off for manual play. This preference persists.
 4. Click **Start Crafting** in the game log. Craft Pivot checks your buffs before synthesis and begins solving on step one.
+
+**Job switching.** If the recipe needs another job, **Start Crafting** equips the first valid saved gearset for that job with its main tool available. Craft Pivot waits for the job change and rechecks the recipe before using supplies or starting synthesis. Browsing recipes leaves your gear alone. If the game disables Synthesize for the wrong job, use **Start Crafting** on the overlay.
 
 **Synthesize button.** Craft Pivot replaces the standard Synthesize button while its controls are active in either crafting log. Quick Synthesis stays unchanged. When the game disables Synthesize or the button cannot be identified, use **Start Crafting** on the overlay. Clear **Replace Synthesize with Start Crafting** in settings to keep the two buttons separate.
 

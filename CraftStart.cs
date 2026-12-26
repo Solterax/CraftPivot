@@ -3,6 +3,7 @@ using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Excel.Sheets;
@@ -164,6 +165,7 @@ public sealed unsafe partial class Plugin
         prepError = null;
         if (objects.LocalPlayer is not { } player) return;
         if (!data.GetExcelSheet<Recipe>().TryGetRow(recipe.Id, out var row) ||
+            row.CraftType.RowId > 7 || row.CraftType.RowId + 8 == player.ClassJob.RowId &&
             !ConditionBook.Supported(RecipeTable(row, player.Level).ConditionsFlag))
         {
             prepError = "Recipe or condition unavailable. Check for a Craft Pivot update.";
@@ -176,14 +178,128 @@ public sealed unsafe partial class Plugin
             prepError = "Select both food and medicine first.";
             return;
         }
-        preparation = new(recipe, player.GameObjectId, food, medicine, config.AutoOnStart, now, count ?? craftCount, trial);
+        var start = new Preparation(recipe, player.GameObjectId, food, medicine, config.AutoOnStart, now, count ?? craftCount, trial);
+        uint job = row.CraftType.RowId + 8;
+        if (player.ClassJob.RowId != job)
+        {
+            string name = data.GetExcelSheet<ClassJob>().GetRow(job).Name.ToString();
+            int gearset = FindGearset(job);
+            if (gearset < 0)
+            {
+                prepError = $"Save a {name} gearset with its main tool available before starting.";
+                return;
+            }
+            start.ChangeJob(new(job, name, gearset));
+        }
+        preparation = start;
+    }
+
+    private static int FindGearset(uint job)
+    {
+        var module = RaptureGearsetModule.Instance();
+        if (module == null) return -1;
+        foreach (ref var set in module->Entries)
+        {
+            if (set.ClassJob != job || (set.Flags & RaptureGearsetModule.GearsetFlag.Exists) == 0) continue;
+            if (JobChange.Eligible(job, set.ClassJob, module->IsValidGearset(set.Id),
+                (set.Flags & RaptureGearsetModule.GearsetFlag.MainHandMissing) != 0)) return set.Id;
+        }
+        return -1;
+    }
+
+    private void TickJobChange(Preparation p, JobChange change, uint current, long now)
+    {
+        if (context.Live || context.Selection is { } selected &&
+            (selected.Id != p.Recipe.Id || selected.Cosmic != p.Recipe.Cosmic))
+        { CancelPreparation("Recipe changed. Job switch cancelled."); return; }
+        if (conditions[ConditionFlag.BetweenAreas] || conditions[ConditionFlag.InCombat])
+        { CancelPreparation("Cannot switch jobs here."); return; }
+        if (conditions[ConditionFlag.ExecutingCraftingAction] || conditions[ConditionFlag.PreparingToCraft]) return;
+        if (change.Confirmed(current, now))
+        {
+            p.JobReady(now, context.Selection == null);
+            return;
+        }
+        if (change.Sent) return;
+        if (p.Reopening)
+        {
+            if (now < p.ResumeAt || conditions[ConditionFlag.Crafting]) return;
+        }
+        else
+        {
+            if (ReadSelection() != p.Recipe)
+            { CancelPreparation("Recipe changed. Job switch cancelled."); return; }
+            var dialog = TrialDialog();
+            if (dialog != null)
+            {
+                if (p.Trial == null || ReadTrialSettings(dialog) != p.Trial)
+                { CancelPreparation("Trial settings changed. Start cancelled."); return; }
+                if (!p.RefreshTrial) { p.RefreshTrial = true; dialog->Close(true); }
+                return;
+            }
+            if (p.Trial != null && !p.RefreshTrial)
+            { CancelPreparation("Trial cancelled."); return; }
+            var addon = (AtkUnitBase*)gui.GetAddonByName(p.Recipe.Cosmic ? "WKSRecipeNotebook" : "RecipeNote").Address;
+            if (addon == null || !addon->IsReady || !addon->IsVisible || addon->NumBlockingAddons > 0) return;
+            if (p.Trial == null) CheckMaterials(p, now, true, out _, out _);
+            if (conditions[ConditionFlag.Crafting])
+            {
+                p.LeaveStance(now);
+                AtkValue close = new() { Type = AtkValueType.Int, Int = -1 };
+                addon->FireCallback(1, &close, true);
+                return;
+            }
+        }
+        var am = ActionManager.Instance();
+        if (am == null || am->AnimationLock > 0 || am->ActionQueued || am->CastActionId != 0) return;
+        var module = RaptureGearsetModule.Instance();
+        if (module == null || FindGearset(change.Target) != change.Gearset)
+        { CancelPreparation($"Check your saved {change.Name} gearset."); return; }
+        change.Requested(now);
+        if (module->EquipGearset(change.Gearset) < 0)
+            CancelPreparation($"Could not equip your {change.Name} gearset.");
+    }
+
+    private bool CheckMaterials(Preparation p, long now, bool captureOnly, out int craftsmanship, out int control)
+    {
+        craftsmanship = control = 0;
+        var note = RecipeNote.Instance();
+        var list = note == null ? null : note->RecipeList;
+        if (list == null || list->Recipes == null || list->SelectedIndex >= list->RecipeCount) return false;
+        var entry = list->SelectedRecipe;
+        if (entry == null || entry->RecipeId != p.Recipe.Id) return false;
+        Span<byte> hq = stackalloc byte[entry->Ingredients.Length];
+        int index = 0;
+        foreach (var ingredient in entry->Ingredients)
+        {
+            if (ingredient.Amount > 0 && ingredient.NQCount + ingredient.HQCount != ingredient.Amount)
+            {
+                if (!captureOnly && !p.Refreshing(now)) CancelPreparation("Assign all recipe ingredients before starting.");
+                return false;
+            }
+            hq[index++] = ingredient.HQCount;
+        }
+        if (!p.SameMix(hq))
+        {
+            if (!captureOnly && !p.Refreshing(now)) CancelPreparation("HQ materials changed. Check the recipe before restarting.");
+            return false;
+        }
+        craftsmanship = entry->RequiredCraftsmanship;
+        control = entry->RequiredControl;
+        return true;
     }
 
     private void TickPreparation(long now, State? liveState)
     {
         if (preparation is not { } p) return;
         if (objects.LocalPlayer is not { } player || player.GameObjectId != p.Character || !p.Live && p.Expired(now))
-        { CancelPreparation("Start timed out or character changed. Check buffs and item cooldowns."); return; }
+        { CancelPreparation(p.Switch is { } pending ? $"Could not confirm {pending.Name}. Check your gearset and job restrictions."
+            : "Start timed out or character changed. Check buffs and item cooldowns."); return; }
+        if (p.Switch is { } change)
+        {
+            TickJobChange(p, change, player.ClassJob.RowId, now);
+            return;
+        }
         if (p.Live)
         {
             if (!context.Live || recipeId != p.Recipe.Id)
@@ -234,7 +350,9 @@ public sealed unsafe partial class Plugin
         if (context.Selection is not { } selected)
         { CancelPreparation("Recipe changed. Start cancelled."); return; }
         if (!data.GetExcelSheet<Recipe>().TryGetRow(selected.Id, out var recipe) || recipe.CraftType.RowId + 8 != player.ClassJob.RowId)
-        { CancelPreparation("Equip the crafting job for this recipe."); return; }
+        { CancelPreparation("Crafting job changed. Start cancelled."); return; }
+        if (!ConditionBook.Supported(RecipeTable(recipe, player.Level).ConditionsFlag))
+        { CancelPreparation("Unsupported crafting condition. Start cancelled."); return; }
         if (p.Trial != null)
         {
             TickTrial(p, now, fed, medicated);
@@ -246,27 +364,7 @@ public sealed unsafe partial class Plugin
         var button = SynthesizeButton(addon, selected.Cosmic);
         if (p.Refreshing(now) && (button == null || !button->IsEnabled)) return;
         if (button == null) { CancelPreparation("Synthesize button unavailable."); return; }
-        var note = RecipeNote.Instance();
-        var list = note == null ? null : note->RecipeList;
-        if (list == null || list->Recipes == null || list->SelectedIndex >= list->RecipeCount) return;
-        var entry = list->SelectedRecipe;
-        if (entry == null || entry->RecipeId != selected.Id) return;
-        Span<byte> hq = stackalloc byte[entry->Ingredients.Length];
-        int index = 0;
-        foreach (var ingredient in entry->Ingredients)
-        {
-            if (ingredient.Amount > 0 && ingredient.NQCount + ingredient.HQCount != ingredient.Amount)
-            {
-                if (!p.Refreshing(now)) CancelPreparation("Assign all recipe ingredients before starting.");
-                return;
-            }
-            hq[index++] = ingredient.HQCount;
-        }
-        if (!p.SameMix(hq))
-        {
-            if (!p.Refreshing(now)) CancelPreparation("HQ materials changed. Check the recipe before restarting.");
-            return;
-        }
+        if (!CheckMaterials(p, now, false, out var craftsmanship, out var control)) return;
         var inv = InventoryManager.Instance();
         var am = ActionManager.Instance();
         if (inv == null || am == null || am->AnimationLock > 0 || am->ActionQueued || am->CastActionId != 0
@@ -280,7 +378,7 @@ public sealed unsafe partial class Plugin
             if (next == PrepAction.Start)
             { CancelPreparation("Check ingredients and recipe requirements. Synthesize must be available."); return; }
             var ps = PlayerState.Instance();
-            if (ps == null || (ps->Attributes[70] >= entry->RequiredCraftsmanship && ps->Attributes[71] >= entry->RequiredControl))
+            if (ps == null || (ps->Attributes[70] >= craftsmanship && ps->Attributes[71] >= control))
             { CancelPreparation("Synthesize is unavailable. Check your materials."); return; }
         }
         if (next == PrepAction.Start)

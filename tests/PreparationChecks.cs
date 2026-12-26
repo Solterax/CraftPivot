@@ -11,6 +11,23 @@ static class PreparationChecks
         check(food.Matches(48, 10694, 30) && !food.Matches(48, 694, 30), "HQ food requires HQ buff");
         check(!food.Matches(49, 10694, 30) && !food.Matches(48, 10694, 0) && !food.Matches(48, 10695, 30), "wrong or expired buff");
         check(medicine.Matches(49, 100, 30) && medicine.Matches(49, 10101, 30), "preserve stronger HQ buff");
+        check(JobChange.Eligible(14, 14, true, false) && !JobChange.Eligible(14, 13, true, false) &&
+              !JobChange.Eligible(14, 14, false, false) && !JobChange.Eligible(14, 14, true, true) &&
+              !JobChange.Eligible(16, 16, true, false), "only valid matching crafting gearsets with a tool");
+        var switching = new Preparation(recipe, 1, food, medicine, true, 0, 3);
+        var job = new JobChange(14, "alchemist", 3);
+        switching.ChangeJob(job);
+        check(!job.Sent && switching.Next(10, false, false, true, true) == Wait, "job switch precedes supplies");
+        switching.LeaveStance(20);
+        job.Requested(1100);
+        check(job.Sent && !job.Confirmed(14, 1101) && !job.Confirmed(13, 2300) && job.Confirmed(14, 2300),
+            "wait for actual job and equipment refresh");
+        switching.JobReady(2300, true);
+        check(switching.Reopening && switching.Next(2400, true, true, true, true) == Wait,
+            "do not synthesize until the log reopens");
+        switching.Reopened();
+        check(switching.Next(2500, false, false, true, true) == Food && switching.Total == 3 && switching.UseAuto,
+            "resume the same batch and supply settings");
         var p = new Preparation(recipe, 1, food, medicine, true, 0, 2);
         var trial = new Preparation(recipe, 1, food, medicine, true, 0, 2, new(1250, true));
         check(p.MatchesMode(false) && !p.MatchesMode(true) && trial.MatchesMode(true) && !trial.MatchesMode(false),

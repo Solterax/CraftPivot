@@ -14,8 +14,42 @@ internal enum PrepAction { Wait, Food, Medicine, Start, Stop }
 
 internal readonly record struct TrialSettings(int Quality, bool AlwaysNormal);
 
+internal sealed class JobChange(uint target, string name, int gearset)
+{
+    internal uint Target => target;
+    internal string Name => name;
+    internal int Gearset => gearset;
+    internal bool Sent { get; private set; }
+    private long readyAt;
+    internal void Requested(long now)
+    {
+        Sent = true;
+        readyAt = now + 800;
+    }
+
+    internal bool Confirmed(uint current, long now) => current == target && (!Sent || now >= readyAt);
+    internal static bool Eligible(uint target, uint job, bool valid, bool missingTool) =>
+        target is >= 8 and <= 15 && job == target && valid && !missingTool;
+}
+
 internal sealed class Preparation(Preview recipe, ulong character, Supply? food, Supply? medicine, bool useAuto, long now, int count, TrialSettings? trial = null)
 {
+    internal JobChange? Switch { get; private set; }
+    internal void ChangeJob(JobChange change)
+    {
+        Switch = change;
+        Message = $"Switching to {change.Name}...";
+    }
+
+    internal void JobReady(long time, bool logClosed)
+    {
+        Switch = null;
+        Reopening |= logClosed;
+        refreshUntil = time + 5000;
+        deadline = time + 30000;
+        Message = "Checking recipe after job change...";
+    }
+
     internal readonly TrialSettings? Trial = trial;
     internal bool RequestedTrialDialog, TrialDialogSeen, RefreshTrial;
     internal bool MatchesMode(bool isTrial) => isTrial == Trial.HasValue;
@@ -44,7 +78,7 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
         OpenRequested = false;
         ResumeAt = time + 1000;
         deadline = time + 15000;
-        Message = "Leaving crafting stance to refresh buffs...";
+        Message = Switch == null ? "Leaving crafting stance to refresh buffs..." : $"Leaving crafting stance to switch to {Switch.Name}...";
     }
 
     internal void Reopened() => Reopening = false;
@@ -80,7 +114,7 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
     internal PrepAction Next(long time, bool fed, bool medicated, bool haveFood, bool haveMedicine)
     {
         if (Expired(time)) return Fail("Timed out. Check buffs and item cooldowns.");
-        if (Starting || Live || Returning || Reopening || Done >= Total || WaitForItem(time)) return PrepAction.Wait;
+        if (Switch != null || Starting || Live || Returning || Reopening || Done >= Total || WaitForItem(time)) return PrepAction.Wait;
         if (Food != null && !fed && !foodSent && !haveFood) return Fail("Selected food is out of stock.");
         if (Medicine != null && !medicated && !medicineSent && !haveMedicine) return Fail("Selected medicine is out of stock.");
         if (Food != null && !fed)
