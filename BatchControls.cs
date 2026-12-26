@@ -75,35 +75,45 @@ public sealed unsafe partial class Plugin
         ImGui.PushStyleVar(ImGuiStyleVar.WindowMinSize, Vector2.Zero);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 0);
-        ImGui.PushStyleColor(ImGuiCol.WindowBg, Colours[Tone.Surface]);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0);
         try
         {
-            if (!ImGui.Begin("##CraftPivotBatch", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove |
+            if (!ImGui.Begin("##CraftPivotBatch", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoBackground |
                 ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoFocusOnAppearing |
                 ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoScrollWithMouse)) return;
             inlineCount = true;
-            float unit = Math.Min(width / 136f, height / 20f);
-            ImGui.SetWindowFontScale(11.5f * unit / Unit);
+            // The game reserves extra space below the visible button face.
+            // Cover only Quick Synthesis, leaving the notebook visible between controls.
+            var draw = ImGui.GetWindowDrawList();
+            float center = middle->ScreenY + Math.Min(middle->Height * .5f, 10f) * scale + ImGui.GetMainViewport().Pos.Y;
+            draw.AddRectFilled(new Vector2(middle->ScreenX + ImGui.GetMainViewport().Pos.X, center - 10 * scale),
+                new Vector2(Math.Min(pos.X + width, middle->ScreenX + middle->Width * scale + ImGui.GetMainViewport().Pos.X),
+                    center + 11 * scale), 0xFF292929, 5 * scale);
+            float unit = Math.Min(width / 126f, height / 20f);
+            ImGui.SetWindowFontScale(11.8f * unit / Unit);
             float h = Unit + 6 * unit;
-            ImGui.SetCursorPos(new Vector2(2 * unit, Math.Max(0, (height - h) / 2)));
+            ImGui.SetCursorPos(new Vector2(2 * unit, Math.Max(0, center - pos.Y - h / 2)));
             ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(2 * unit, 0));
             ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(unit, 3 * unit));
             ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, h / 2);
-            ImGui.PushStyleColor(ImGuiCol.Text, Colours[Tone.Controls]);
+            ImGui.PushStyleColor(ImGuiCol.FrameBg, 0xFF191919u);
+            ImGui.PushStyleColor(ImGuiCol.FrameBgHovered, 0xFF252525u);
+            ImGui.PushStyleColor(ImGuiCol.FrameBgActive, 0xFF181818u);
+            ImGui.PushStyleColor(ImGuiCol.TextSelectedBg, 0xAA386B99u);
             try
             {
                 ImGui.BeginDisabled(!quick->IsEnabled || auto.Running || transitioning);
-                bool clicked = ImGui.Button("QS", new Vector2(25 * unit, h));
+                bool clicked = LogButton("QS", 24 * unit, h);
                 ImGui.EndDisabled();
                 if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip("Quick Synthesis");
                 ImGui.SameLine();
-                QuantityControls(width - 31 * unit, h, unit);
+                QuantityControls(width - 30 * unit, h, unit, true);
                 if (clicked && ReadSelection() == recipe && addon->NumBlockingAddons == 0)
                     PressNativeButton(addon, quick);
             }
             finally
             {
-                ImGui.PopStyleColor();
+                ImGui.PopStyleColor(4);
                 ImGui.PopStyleVar(3);
                 ImGui.SetWindowFontScale(1);
             }
@@ -111,22 +121,65 @@ public sealed unsafe partial class Plugin
         finally
         {
             ImGui.End();
-            ImGui.PopStyleColor();
-            ImGui.PopStyleVar(3);
+            ImGui.PopStyleVar(4);
         }
     }
 
-    private void QuantityControls(float width, float height, float scale)
+    private static void LogLabel(string text, Vector2 min, Vector2 max, uint color)
+    {
+        var draw = ImGui.GetWindowDrawList();
+        var size = ImGui.CalcTextSize(text);
+        float fit = Math.Min(1, (max.X - min.X - 2) / Math.Max(1, size.X));
+        var center = (min + max - size * fit) * .5f;
+        var at = new Vector2(MathF.Round(center.X), MathF.Round(center.Y));
+        draw.AddText(ImGui.GetFont(), Unit * fit, at + Vector2.UnitY, ImGui.GetColorU32(0xE0000000u), text);
+        draw.AddText(ImGui.GetFont(), Unit * fit, at, ImGui.GetColorU32(color), text);
+    }
+
+    private static bool LogButton(string label, float width, float height)
+    {
+        bool clicked = ImGui.InvisibleButton(label, new Vector2(width, height));
+        bool down = ImGui.IsItemActive(), hover = ImGui.IsItemHovered();
+        var draw = ImGui.GetWindowDrawList();
+        var min = ImGui.GetItemRectMin();
+        var max = ImGui.GetItemRectMax();
+        float radius = Math.Min(width, height) * .5f;
+        float px = Math.Max(1f, height / 18f);
+        var inset = new Vector2(px);
+        // Dark rim, upper bevel and a shaded lower face like the adjacent Trial button.
+        draw.AddRectFilled(min, max + Vector2.UnitY * px, ImGui.GetColorU32(hover ? 0xFF8DAED0u : 0xFF121212u), radius);
+        min += inset;
+        max -= inset;
+        draw.AddRectFilled(min, max, ImGui.GetColorU32(down ? 0xFF242424u : 0xFF393939u), radius);
+        draw.PushClipRect(min, new Vector2(max.X, min.Y + (max.Y - min.Y) * .48f), true);
+        draw.AddRectFilled(min, max, ImGui.GetColorU32(down ? 0xFF343434u : hover ? 0xFF807465u : 0xFF565656u), radius);
+        draw.AddRect(min, max, ImGui.GetColorU32(down ? 0xFF222222u : 0xFF898989u), radius);
+        draw.PopClipRect();
+        if (down) { min.Y += px; max.Y += px; }
+        if (label is "-" or "+")
+        {
+            var c = (min + max) * .5f;
+            float d = height * .21f;
+            draw.AddLine(c - Vector2.UnitX * d, c + Vector2.UnitX * d, ImGui.GetColorU32(0xFFEDF5FAu), px * 1.4f);
+            if (label == "+") draw.AddLine(c - Vector2.UnitY * d, c + Vector2.UnitY * d, ImGui.GetColorU32(0xFFEDF5FAu), px * 1.4f);
+        }
+        else LogLabel(label, min, max, label == "QS" ? 0xFFB5D9F6u : 0xFFF0F4FAu);
+        return clicked;
+    }
+
+    private void QuantityControls(float width, float height, float scale, bool inLog = false)
     {
         int maximum = craftLimit ?? 1;
-        float step = 17 * scale, maxWidth = 31 * scale;
+        float step = (inLog ? 16 : 17) * scale, maxWidth = (inLog ? 29 : 31) * scale;
+        bool Press(string label, float size) => inLog ? LogButton(label, size, height) : ImGui.Button(label, new Vector2(size, height));
         float field = Math.Max(24 * scale, width - 2 * step - maxWidth - 3 * ImGui.GetStyle().ItemSpacing.X);
         ImGui.BeginDisabled(craftCount <= 1);
-        if (ImGui.Button("-##less", new Vector2(step, height))) craftCount--;
+        if (Press("-", step)) craftCount--;
         ImGui.EndDisabled();
         ImGui.SameLine();
         ImGui.SetNextItemWidth(field);
-        ImGui.PushStyleColor(ImGuiCol.Text, Gold);
+        if (inLog) ImGui.PushStyleColor(ImGuiCol.Text, 0xFFA8DCFFu);
+        else ImGui.PushStyleColor(ImGuiCol.Text, Gold);
         ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, scale * 2);
         ImGui.BeginDisabled(maximum < 1);
         string entered = craftCount.ToString();
@@ -137,6 +190,18 @@ public sealed unsafe partial class Plugin
             // Discard the active text buffer if the typed or pasted value was out of range.
             if (entered != craftCount.ToString()) countEdit++;
         }
+        if (inLog)
+        {
+            var min = ImGui.GetItemRectMin();
+            var max = ImGui.GetItemRectMax();
+            var draw = ImGui.GetWindowDrawList();
+            if (!ImGui.IsItemActive())
+            {
+                draw.AddRectFilled(min, max, 0xFF191919, 3 * scale);
+                LogLabel(craftCount.ToString(), min, max, 0xFFA8DCFF);
+            }
+            draw.AddRect(min, max, ImGui.IsItemActive() || ImGui.IsItemHovered() ? 0xFF86B5DBu : 0xFF514D47u, 3 * scale);
+        }
         ImGui.EndDisabled();
         ImGui.PopStyleVar();
         ImGui.PopStyleColor();
@@ -144,9 +209,9 @@ public sealed unsafe partial class Plugin
             ImGui.SetTooltip(craftLimit is int available ? $"Crafts available: {available:N0}" : "Waiting for the crafting log quantity.");
         ImGui.SameLine();
         ImGui.BeginDisabled(craftCount >= maximum);
-        if (ImGui.Button("+##more", new Vector2(step, height))) craftCount++;
+        if (Press("+", step)) craftCount++;
         ImGui.SameLine();
-        if (ImGui.Button("Max", new Vector2(maxWidth, height))) craftCount = maximum;
+        if (Press("Max", maxWidth)) craftCount = maximum;
         ImGui.EndDisabled();
     }
 }
