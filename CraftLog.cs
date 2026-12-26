@@ -40,6 +40,15 @@ public sealed unsafe partial class Plugin
             (int)entry->Quality, entry->Durability, cosmic, recipe.CraftType.RowId + 8);
     }
 
+    // A mission can be active without a duty action or with all charges spent.
+    private static ushort ActiveMissionId()
+    {
+        var wks = WKSManager.Instance();
+        if (wks == null || !wks->IsLoaded ||
+            wks->State.CurrentMission.Rank == WKSMissionModule.MissionRank.Failed) return 0;
+        return wks->State.CurrentMission.MissionUnitRowId;
+    }
+
     private MissionActions? ReadMission()
     {
         var wks = WKSManager.Instance();

@@ -152,6 +152,26 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
     internal int Done { get; private set; }
     internal bool Live { get; private set; }
     internal bool Returning { get; private set; }
+    internal ushort MissionId { get; init; }
+    internal bool TiedToMission => Recipe.Cosmic && Total > 1 && !PreviewOnly;
+    internal bool MissionLost(ushort current) => TiedToMission && (current == 0 || current != MissionId);
+
+    // Normal completion closes Synthesis before the crafting log returns. Once
+    // the recipe returns, closing it again must cancel even during the delay.
+    private bool recipeReturned;
+    internal bool RequiresLog => Done > 0 && !Live && !Starting && !Reopening &&
+        (!Returning || recipeReturned);
+
+    internal bool LostRecipe(Preview? selection, bool synthesisVisible, long time)
+    {
+        if (Done == 0 || Live || Starting || Reopening) return false;
+        if (selection is { } selected)
+        {
+            recipeReturned = true;
+            return selected.Id != Recipe.Id || selected.Cosmic != Recipe.Cosmic;
+        }
+        return RequiresLog || (!synthesisVisible && time >= ResumeAt);
+    }
     internal long ResumeAt { get; private set; }
     internal bool Starting { get; private set; }
     internal bool Reopening { get; private set; }
@@ -194,6 +214,7 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
         RequestedTrialDialog = TrialDialogSeen = false;
         trialRequests = 0;
         nextTrialRequest = 0;
+        recipeReturned = false;
         Returning = true;
         ResumeAt = time + 1500;
         deadline = time + 30000;

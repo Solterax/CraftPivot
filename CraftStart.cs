@@ -21,6 +21,14 @@ public sealed unsafe partial class Plugin
         CancelPreparation();
     }
 
+    private void InterruptBatch(string reason)
+    {
+        string message = $"Batch stopped. {reason}";
+        auto.Stop(message);
+        CancelPreparation(message);
+        chat.PrintError($"[Craft Pivot] {message}");
+    }
+
     private void ConfirmCraft(uint id, bool success)
     {
         if (preparation is not { Live: true } p) return;
@@ -195,7 +203,12 @@ public sealed unsafe partial class Plugin
             requestedCount = BatchCount.Clamp(requestedCount, limit);
         }
         var start = new Preparation(recipe, player.GameObjectId, food, medicine, config.AutoOnStart, now, requestedCount, trial)
-        { Gear = new(config.ExtractMateria, config.RepairGear, config.RepairAtMender, config.RepairBelow) };
+        {
+            Gear = new(config.ExtractMateria, config.RepairGear, config.RepairAtMender, config.RepairBelow),
+            MissionId = recipe.Cosmic ? ActiveMissionId() : (ushort)0
+        };
+        if (start.TiedToMission && start.MissionId == 0)
+        { prepError = "No active Cosmic mission. Batch cancelled."; return; }
         uint job = row.CraftType.RowId + 8;
         if (player.ClassJob.RowId != job)
         {
@@ -309,6 +322,10 @@ public sealed unsafe partial class Plugin
     private void TickPreparation(long now, State? liveState)
     {
         if (preparation is not { } p) return;
+        if (p.TiedToMission && p.MissionLost(ActiveMissionId()))
+        { InterruptBatch("Cosmic mission ended or changed."); return; }
+        if (p.LostRecipe(context.Selection, context.Live, now))
+        { InterruptBatch("The selected recipe disappeared or changed."); return; }
         if (maintenance != null)
         {
             TickMaintenance(p, now);
@@ -325,8 +342,8 @@ public sealed unsafe partial class Plugin
         }
         if (p.Live)
         {
-            if (!context.Live || recipeId != p.Recipe.Id)
-                CancelPreparation("Finish not confirmed. Batch stopped.");
+            if (!context.Live || recipeId != p.Recipe.Id || liveState == null)
+                InterruptBatch("Synthesis disappeared before a confirmed finish.");
             return;
         }
         if (p.Reopening)
@@ -356,7 +373,7 @@ public sealed unsafe partial class Plugin
         }
         if (p.Returning)
         {
-            if (liveState != null || context.Selection is { } changedRecipe && changedRecipe.Id != p.Recipe.Id)
+            if (liveState != null)
             { CancelPreparation("Recipe or craft changed. Batch stopped."); return; }
             if (now < p.ResumeAt || context.Live || context.Selection == null) return;
             p.Ready();

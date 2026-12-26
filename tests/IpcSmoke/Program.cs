@@ -48,6 +48,22 @@ for (var i = 0; i < 2; i++)
 }
 Console.WriteLine("All nine IPC calls passed two load/unload cycles.");
 
+// Interruption must discard both the queued repeat and Auto, even if the same log reappears.
+var messages = 0;
+Field("chat").SetValue(plugin, Gate.Make(typeof(IChatGui), (method, args) =>
+{
+    if (method.Name == "PrintError") messages++;
+    return null;
+}));
+var prepType = Field("preparation").FieldType;
+Field("preparation").SetValue(plugin, RuntimeHelpers.GetUninitializedObject(prepType));
+var auto = Field("auto").GetValue(plugin)!;
+auto.GetType().GetMethod("Start")!.Invoke(auto, [1, 0L, false]);
+typeof(Plugin).GetMethod("InterruptBatch", flags)!.Invoke(plugin, ["Cosmic mission ended or changed."]);
+Check(Field("preparation").GetValue(plugin) == null && messages == 1 &&
+    !(bool)auto.GetType().GetProperty("Running")!.GetValue(auto)!);
+Console.WriteLine("Interrupted batch cleared, Auto stopped and chat notified.");
+
 var walking = true;
 var routes = 0;
 var destination = new System.Numerics.Vector3(10, 1, 5);
@@ -82,8 +98,9 @@ Field("lifecycle").SetValue(plugin, Gate.Make(typeof(IAddonLifecycle), (method, 
 for (int i = 0; i < 2; i++)
 {
     typeof(Plugin).GetMethod("RegisterSynthesisButtons", flags)!.Invoke(plugin, null);
-    Check(listeners.Count == 10 && listeners.Count(l => l.Item2 == "RecipeNote") == 4 &&
-        listeners.Count(l => l.Item2 == "WKSRecipeNotebook") == 3 && listeners.Count(l => l.Item2 == "RecipeNotePraticeSetting") == 3);
+    Check(listeners.Count == 14 && listeners.Count(l => l.Item2 == "Synthesis") == 2 &&
+        listeners.Count(l => l.Item2 == "RecipeNote") == 5 &&
+        listeners.Count(l => l.Item2 == "WKSRecipeNotebook") == 4 && listeners.Count(l => l.Item2 == "RecipeNotePraticeSetting") == 3);
     typeof(Plugin).GetMethod("RemoveSynthesisButtons", flags)!.Invoke(plugin, null);
     Check(listeners.Count == 0);
 }

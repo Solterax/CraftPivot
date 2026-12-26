@@ -24,8 +24,25 @@ public sealed unsafe partial class Plugin
     private AtkComponentButton* StartButton(AtkUnitBase* addon, int index) =>
         index == 2 ? TrialButton(addon) : SynthesizeButton(addon, index == 1);
 
+    private void OnCraftHidden(AddonEvent type, AddonArgs args)
+    {
+        if (preparation is not { } p) return;
+        if (args.AddonNameSpan.SequenceEqual("Synthesis"u8))
+        {
+            if (p.Live || p.Starting && context.Live)
+                InterruptBatch("Synthesis closed before a confirmed finish.");
+        }
+        else if (p.RequiresLog && p.Recipe.Cosmic == args.AddonNameSpan.SequenceEqual("WKSRecipeNotebook"u8))
+            InterruptBatch("The crafting log closed.");
+    }
+
+    private static readonly string[] BatchWindows = ["Synthesis", "RecipeNote", "WKSRecipeNotebook"];
+
     private void RegisterSynthesisButtons()
     {
+        foreach (var name in BatchWindows)
+            lifecycle.RegisterListener(AddonEvent.PostHide, name, OnCraftHidden);
+        lifecycle.RegisterListener(AddonEvent.PreFinalize, "Synthesis", OnCraftHidden);
         lifecycle.RegisterListener(AddonEvent.PreRequestedUpdate, "RecipeNote", ResetTrialButton);
         foreach (var name in RecipeLogs)
         {
@@ -37,6 +54,9 @@ public sealed unsafe partial class Plugin
 
     private void RemoveSynthesisButtons()
     {
+        foreach (var name in BatchWindows)
+            lifecycle.UnregisterListener(AddonEvent.PostHide, name, OnCraftHidden);
+        lifecycle.UnregisterListener(AddonEvent.PreFinalize, "Synthesis", OnCraftHidden);
         lifecycle.UnregisterListener(AddonEvent.PreRequestedUpdate, "RecipeNote", ResetTrialButton);
         if (enabledTrial != 0) RestoreTrialButton((AddonRecipeNote*)gui.GetAddonByName("RecipeNote").Address);
         for (int i = 0; i < RecipeLogs.Length; i++)

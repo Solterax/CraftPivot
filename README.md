@@ -51,7 +51,7 @@ Craft Pivot verifies condition and spiritbond changes before resuming the recipe
 
 **Consumables.** Green means the selected effect is active. Red means it is inactive. Hover to check inventory. Craft Pivot remembers your selections and item quality across restarts. If **Use food and medicine** is enabled at batch start, Craft Pivot checks the selected buffs before each repeat. It reapplies only missing effects and waits for all selected buffs to be active before starting the next item. Missing stock stops the batch. An active HQ effect satisfies an NQ selection. Other buffs may be replaced. The plugin may close and reopen the log to leave crafting stance.
 
-**Repeats.** Only confirmed successes advance the batch. A changed recipe or HQ material mix, missing items, a failed or unconfirmed synthesis or a timeout stops the batch.
+**Repeats.** Only confirmed successes advance the batch. If synthesis disappears before confirmation or the recipe disappears between repeats, Craft Pivot stops Auto and cancels the remaining crafts. Handing in, abandoning or changing a Cosmic mission cancels its batch, even when the same recipe is available again. The reason appears in chat. A changed recipe or HQ material mix, missing items, a failed or unconfirmed synthesis or a timeout stops the batch.
 
 ## Live advice and Auto
 

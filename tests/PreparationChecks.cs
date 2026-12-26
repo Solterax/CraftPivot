@@ -43,6 +43,31 @@ static class PreparationChecks
         check(JobChange.Eligible(14, 14, true, false) && !JobChange.Eligible(14, 13, true, false) &&
               !JobChange.Eligible(14, 14, false, false) && !JobChange.Eligible(14, 14, true, true) &&
               !JobChange.Eligible(16, 16, true, false), "only valid matching crafting gearsets with a tool");
+        var cosmic = recipe with { Cosmic = true };
+        var handIn = new Preparation(cosmic, 1, null, null, true, 0, 2) { MissionId = 123 };
+        check(!handIn.MissionLost(123) && handIn.MissionLost(0), "Cosmic batch requires its original mission");
+        handIn.Sent(Start, 10);
+        handIn.Enter();
+        check(!handIn.RequiresLog && !handIn.LostRecipe(null, true, 30), "log can hide during synthesis");
+        check(handIn.Complete(100) && handIn.Done == 1, "one of two Cosmic crafts confirmed");
+        check(handIn.MissionLost(0) && handIn.MissionLost(124), "hand-in or replacement mission cancels second craft");
+        check(!handIn.LostRecipe(null, true, 120) && !handIn.LostRecipe(null, false, 200),
+            "allow normal transition after confirmed success");
+        check(handIn.LostRecipe(null, false, 1600), "do not wait for a missing recipe beyond normal return");
+        check(handIn.LostRecipe(recipe, false, 300) && handIn.LostRecipe(cosmic with { Id = 123 }, false, 300),
+            "same id in another log or another recipe stops repeats");
+        check(!handIn.LostRecipe(cosmic, false, 400) && handIn.RequiresLog &&
+            handIn.LostRecipe(null, false, 401), "closing returned notebook cancels even before repeat delay");
+        handIn.Ready();
+        handIn.LeaveStance(2000);
+        check(!handIn.LostRecipe(null, false, 3100) && handIn.MissionLost(0),
+            "intentional buff refresh tolerates a hidden log but never a handed-in mission");
+        handIn.Reopened(3300);
+        check(!handIn.LostRecipe(cosmic, false, 3400) && !handIn.MissionLost(123) &&
+            handIn.Next(3400, true, true, false, false) == Start, "same active mission can continue");
+        handIn.Sent(Start, 3500);
+        check(!handIn.RequiresLog && !handIn.LostRecipe(null, false, 3501), "expected log closure on second start");
+        check(!new Preparation(recipe, 1, null, null, true, 0, 2).MissionLost(0), "normal recipes do not need a mission");
         var maintaining = new Preparation(recipe, 1, food, medicine, true, 0, 3) { Gear = npc };
         maintaining.LeaveStance(100);
         maintaining.Maintaining(200, "Repairing");
