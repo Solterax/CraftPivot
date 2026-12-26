@@ -60,25 +60,38 @@ static class PreparationChecks
         check(!handIn.MissionLost(123) && handIn.MissionLost(0), "Cosmic batch requires its original mission");
         handIn.Sent(Start, 10);
         handIn.Enter();
-        check(!handIn.RequiresLog && !handIn.LostRecipe(null, true, 30), "log can hide during synthesis");
+        check(!handIn.RequiresLog && handIn.CheckRecipe(null, true, 30) == RecipeCheck.Continue, "log can hide during synthesis");
         check(handIn.Complete(100) && handIn.Done == 1, "one of two Cosmic crafts confirmed");
         check(handIn.MissionLost(0) && handIn.MissionLost(124), "hand-in or replacement mission cancels second craft");
-        check(!handIn.LostRecipe(null, true, 120) && !handIn.LostRecipe(null, false, 200),
-            "allow normal transition after confirmed success");
-        check(handIn.LostRecipe(null, false, 1600), "do not wait for a missing recipe beyond normal return");
-        check(handIn.LostRecipe(recipe, false, 300) && handIn.LostRecipe(cosmic with { Id = 123 }, false, 300),
+        check(handIn.CheckRecipe(null, true, 3200) == RecipeCheck.Continue &&
+            handIn.CheckRecipe(null, false, 3240) == RecipeCheck.Wait,
+            "final animation longer than the repeat delay does not lose the batch");
+        check(handIn.CheckRecipe(null, false, 4500) == RecipeCheck.Wait &&
+            handIn.CheckRecipe(cosmic, false, 4540) == RecipeCheck.Continue && handIn.RequiresLog,
+            "delayed Cosmic notebook restores the original recipe");
+        check(handIn.CheckRecipe(null, false, 4580) == RecipeCheck.Wait &&
+            handIn.CheckRecipe(cosmic, false, 4620) == RecipeCheck.Continue, "one unreadable selection during refresh");
+        check(handIn.CheckRecipe(recipe, false, 4660) == RecipeCheck.Changed &&
+            handIn.CheckRecipe(cosmic with { Id = 123 }, false, 4700) == RecipeCheck.Changed,
             "same id in another log or another recipe stops repeats");
-        check(!handIn.LostRecipe(cosmic, false, 400) && handIn.RequiresLog &&
-            handIn.LostRecipe(null, false, 401), "closing returned notebook cancels even before repeat delay");
         handIn.Ready();
-        handIn.LeaveStance(2000);
-        check(!handIn.LostRecipe(null, false, 3100) && handIn.MissionLost(0),
+        handIn.LeaveStance(5000);
+        check(handIn.CheckRecipe(null, false, 6100) == RecipeCheck.Continue && handIn.MissionLost(0),
             "intentional buff refresh tolerates a hidden log but never a handed-in mission");
-        handIn.Reopened(3300);
-        check(!handIn.LostRecipe(cosmic, false, 3400) && !handIn.MissionLost(123) &&
-            handIn.Next(3400, true, true, false, false) == Start, "same active mission can continue");
-        handIn.Sent(Start, 3500);
-        check(!handIn.RequiresLog && !handIn.LostRecipe(null, false, 3501), "expected log closure on second start");
+        handIn.Reopened(6300);
+        check(handIn.CheckRecipe(cosmic, false, 6400) == RecipeCheck.Continue && !handIn.MissionLost(123) &&
+            handIn.Next(6400, true, true, false, false) == Start, "same active mission can continue");
+        handIn.Sent(Start, 6500);
+        check(!handIn.RequiresLog && handIn.CheckRecipe(null, false, 6501) == RecipeCheck.Continue, "expected log closure on second start");
+        var missing = new Preparation(recipe, 1, null, null, true, 0, 2);
+        missing.Enter();
+        missing.Complete(100);
+        check(missing.CheckRecipe(null, false, 3000) == RecipeCheck.Wait &&
+            missing.CheckRecipe(null, false, 8000) == RecipeCheck.Missing, "missing notebook wait is bounded");
+        missing.Ready();
+        check(missing.CheckRecipe(recipe, false, 8100) == RecipeCheck.Continue &&
+            missing.CheckRecipe(null, false, 8200) == RecipeCheck.Wait &&
+            missing.CheckRecipe(null, false, 9200) == RecipeCheck.Missing, "persistent selection loss still stops repeats");
         check(!new Preparation(recipe, 1, null, null, true, 0, 2).MissionLost(0), "normal recipes do not need a mission");
         var maintaining = new Preparation(recipe, 1, food, medicine, true, 0, 3) { Gear = npc };
         maintaining.LeaveStance(100);

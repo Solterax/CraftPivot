@@ -79,6 +79,7 @@ internal readonly record struct GearPolicy(bool Extract, bool Repair, bool Npc, 
     }
 }
 
+internal enum RecipeCheck { Continue, Wait, Missing, Changed }
 internal enum PrepAction { Wait, Food, Medicine, Start, Stop }
 
 internal readonly record struct TrialSettings(int Quality, bool AlwaysNormal);
@@ -171,15 +172,26 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
     internal bool RequiresLog => Done > 0 && !Live && !Starting && !Reopening &&
         (!Returning || recipeReturned);
 
-    internal bool LostRecipe(Preview? selection, bool synthesisVisible, long time)
+    private long unavailableSince = -1;
+    internal RecipeCheck CheckRecipe(Preview? selection, bool synthesisVisible, long time)
     {
-        if (Done == 0 || Live || Starting || Reopening) return false;
+        if (Done == 0 || Live || Starting || Reopening) return RecipeCheck.Continue;
         if (selection is { } selected)
         {
+            if (selected.Id != Recipe.Id || selected.Cosmic != Recipe.Cosmic)
+                return RecipeCheck.Changed;
             recipeReturned = true;
-            return selected.Id != Recipe.Id || selected.Cosmic != Recipe.Cosmic;
+            unavailableSince = -1;
+            return RecipeCheck.Continue;
         }
-        return RequiresLog || (!synthesisVisible && time >= ResumeAt);
+
+        // Completion can be confirmed well before the final animation ends.
+        // Start timing only when Synthesis actually leaves the screen. A missing
+        // selection during a notebook redraw is not a confirmed close event.
+        if (synthesisVisible) return RecipeCheck.Continue;
+        if (unavailableSince < 0) unavailableSince = time;
+        long grace = RequiresLog ? 1000 : 5000;
+        return time - unavailableSince < grace ? RecipeCheck.Wait : RecipeCheck.Missing;
     }
     internal long ResumeAt { get; private set; }
     internal bool Starting { get; private set; }
@@ -223,6 +235,7 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
         RequestedTrialDialog = TrialDialogSeen = false;
         trialRequests = 0;
         nextTrialRequest = 0;
+        unavailableSince = -1;
         recipeReturned = false;
         Returning = true;
         ResumeAt = time + 1500;

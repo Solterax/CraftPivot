@@ -23,6 +23,10 @@ public sealed unsafe partial class Plugin
 
     private void InterruptBatch(string reason)
     {
+        if (preparation is { } p)
+            log.Warning($"Batch interrupted. {reason} Recipe={p.Recipe.Id} Cosmic={p.Recipe.Cosmic} " +
+                $"Mission={p.MissionId} Completed={p.Done}/{p.Total} Live={p.Live} Returning={p.Returning} " +
+                $"Reopening={p.Reopening} Selected={context.Selection?.Id} SelectedCosmic={context.Selection?.Cosmic}");
         string message = $"Batch stopped. {reason}";
         auto.Stop(message);
         CancelPreparation(message);
@@ -319,8 +323,6 @@ public sealed unsafe partial class Plugin
         if (preparation is not { } p) return;
         if (p.TiedToMission && p.MissionLost(ActiveMissionId()))
         { InterruptBatch("Cosmic mission ended or changed."); return; }
-        if (p.LostRecipe(context.Selection, context.Live, now))
-        { InterruptBatch("The selected recipe disappeared or changed."); return; }
         if (maintenance != null)
         {
             TickMaintenance(p, now);
@@ -330,6 +332,17 @@ public sealed unsafe partial class Plugin
         { CancelPreparation(p.Switch is { } pending ? $"Could not confirm {pending.Name}. Check your gearset and job restrictions."
             : p.RequestedTrialDialog && !p.TrialDialogSeen ? "Trial settings did not open. Check the recipe and job."
             : "Start timed out or character changed. Check buffs and item cooldowns."); return; }
+        switch (p.CheckRecipe(context.Selection, context.Live, now))
+        {
+            case RecipeCheck.Wait:
+                return;
+            case RecipeCheck.Changed:
+                InterruptBatch("A different recipe or crafting log was selected.");
+                return;
+            case RecipeCheck.Missing:
+                InterruptBatch("The crafting log did not restore the selected recipe.");
+                return;
+        }
         if (p.Switch is { } change)
         {
             TickJobChange(p, change, player.ClassJob.RowId, now);

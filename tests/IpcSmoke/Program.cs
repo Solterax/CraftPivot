@@ -50,6 +50,12 @@ Console.WriteLine("All nine IPC calls passed two load/unload cycles.");
 
 // Interruption must discard both the queued repeat and Auto, even if the same log reappears.
 var messages = 0;
+var warnings = 0;
+Field("log").SetValue(plugin, Gate.Make(typeof(IPluginLog), (method, args) =>
+{
+    if (method.Name == "Warning") warnings++;
+    return null;
+}));
 Field("chat").SetValue(plugin, Gate.Make(typeof(IChatGui), (method, args) =>
 {
     if (method.Name == "PrintError") messages++;
@@ -60,7 +66,7 @@ Field("preparation").SetValue(plugin, RuntimeHelpers.GetUninitializedObject(prep
 var auto = Field("auto").GetValue(plugin)!;
 auto.GetType().GetMethod("Start")!.Invoke(auto, [1, 0L, false]);
 typeof(Plugin).GetMethod("InterruptBatch", flags)!.Invoke(plugin, ["Cosmic mission ended or changed."]);
-Check(Field("preparation").GetValue(plugin) == null && messages == 1 &&
+Check(Field("preparation").GetValue(plugin) == null && messages == 1 && warnings == 1 &&
     !(bool)auto.GetType().GetProperty("Running")!.GetValue(auto)!);
 Console.WriteLine("Interrupted batch cleared, Auto stopped and chat notified.");
 
