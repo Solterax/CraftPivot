@@ -39,6 +39,13 @@ internal static class BatchCount
         return Clamp(value, limit);
     }
 
+    internal static (float X, float Width)? CosmicRow(float logX, float startX, float scale)
+    {
+        float width = 110 * scale;
+        float x = startX - 5 * scale - width;
+        return scale > 0 && x >= logX ? (x, width) : null;
+    }
+
     internal static bool Fits(float left, float leftWidth, float quick, float right, float scale) =>
         scale > 0 && leftWidth > 0 && quick >= left + leftWidth * scale - scale && quick < right &&
         (right - left) / scale - leftWidth is >= 112 and <= 240;

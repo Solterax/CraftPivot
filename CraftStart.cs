@@ -156,11 +156,6 @@ public sealed unsafe partial class Plugin
             edit |= SupplyCombo("Food", 48, ref config.Food);
             edit |= SupplyCombo("Medicine", 49, ref config.Medicine);
         }
-        if (!inlineCount && preparation == null && context.Selection != null && TrialDialog() == null)
-        {
-            float scale = Unit / 11;
-            QuantityControls(Math.Min(Width, 126 * scale), ImGui.GetFrameHeight(), scale);
-        }
         ImGui.EndDisabled();
         if (edit) { prepError = null; pi.SavePluginConfig(config); }
         if (preparation is { } prep) ImGui.TextWrapped(prep.Message);

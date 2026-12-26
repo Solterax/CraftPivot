@@ -14,7 +14,14 @@ static class PreparationChecks
         check(BatchCount.Clamp(5, 2) == 2 && BatchCount.Clamp(1, 0) == 0 &&
             BatchCount.Clamp(0, 5) == 1 && BatchCount.Clamp(5, null) == 1, "inventory update and zero availability");
         foreach (float scale in new[] { .8f, 1f, 1.5f, 2f })
+        {
+            var row = BatchCount.CosmicRow(30, 30 + 459 * scale, scale);
+            check(row is { } r && Math.Abs(r.X + r.Width + 5 * scale - (30 + 459 * scale)) < .01f &&
+                r.Width == 110 * scale, "Cosmic quantity row stays left of Start Crafting at game scale");
             check(BatchCount.Fits(31 * scale, 35, 92 * scale, 206 * scale, scale), "buttons fit at game scale");
+        }
+        check(BatchCount.CosmicRow(30, 40, 1) == null && BatchCount.CosmicRow(30, 489, 0) == null,
+            "skip a Cosmic row until the start button has valid coordinates");
         check(!BatchCount.Fits(31, 35, 92, 130, 1) && !BatchCount.Fits(0, 0, 0, 0, 0), "invalid layout falls back");
         var disabled = default(GearPolicy);
         var self = new GearPolicy(true, true, false, 30);

@@ -10,7 +10,6 @@ public sealed unsafe partial class Plugin
     private int? craftLimit;
     private uint countRecipe;
     private int countEdit;
-    private bool inlineCount;
 
     private int? AvailableCrafts(Preview recipe)
     {
@@ -24,7 +23,6 @@ public sealed unsafe partial class Plugin
 
     private void DrawBatchRow()
     {
-        inlineCount = false;
         if (context.Selection is not { } recipe || context.Live || preparation != null) return;
         if (countRecipe != recipe.Id)
         {
@@ -35,11 +33,20 @@ public sealed unsafe partial class Plugin
         craftLimit = AvailableCrafts(recipe);
         int clamped = BatchCount.Clamp(craftCount, craftLimit);
         if (clamped != craftCount) { craftCount = clamped; countEdit++; }
-        if (recipe.Cosmic || !config.ReplaceSynthesize || context.Dismissed || !config.AutoShow && !settings) return;
-        var addon = VisibleWindow("RecipeNote");
-        if (addon == null || addon->NumBlockingAddons != 0 || TrialDialog() != null)
+        if (context.Dismissed || !config.AutoShow && !settings) return;
+        var addon = VisibleWindow(recipe.Cosmic ? "WKSRecipeNotebook" : "RecipeNote");
+        if (addon == null || addon->NumBlockingAddons != 0 || TrialDialog() != null) return;
+        if (recipe.Cosmic)
         {
-            inlineCount = true; // No extra panel row while a native dialog is open.
+            // The Cosmic notebook has a different addon layout and only a start button.
+            var button = SynthesizeButton(addon, true);
+            if (button == null || button->OwnerNode == null) return;
+            var node = &button->OwnerNode->AtkResNode;
+            if (!node->IsVisible() || node->Height == 0) return;
+            float zoom = addon->GetScale();
+            var row = BatchCount.CosmicRow(addon->X, node->ScreenX, zoom);
+            if (row is not { } bounds) return;
+            DrawLogControls(recipe, addon, null, node, zoom, bounds.X, bounds.Width);
             return;
         }
         var log = (AddonRecipeNote*)addon;
@@ -56,19 +63,20 @@ public sealed unsafe partial class Plugin
         if (!left->IsVisible() || !middle->IsVisible() || !right->IsVisible() ||
             !BatchCount.Fits(left->ScreenX, left->Width, middle->ScreenX, right->ScreenX, scale)) return;
         float x = left->ScreenX + left->Width * scale;
-        float width = right->ScreenX - x;
-        float height = Math.Max(middle->Height, (ushort)22) * scale;
-        var pos = ImGui.GetMainViewport().Pos + new Vector2(x, middle->ScreenY + (middle->Height * scale - height) / 2);
+        DrawLogControls(recipe, addon, quick, middle, scale, x, right->ScreenX - x);
+    }
+
+    private void DrawLogControls(Preview recipe, AtkUnitBase* addon, AtkComponentButton* quick,
+        AtkResNode* anchor, float scale, float x, float width)
+    {
+        float height = Math.Max(anchor->Height, (ushort)22) * scale;
+        var pos = ImGui.GetMainViewport().Pos + new Vector2(x, anchor->ScreenY + (anchor->Height * scale - height) / 2);
         var size = new Vector2(width, height);
         // Yield to a game dialog or another addon covering the same spot.
         var stage = AtkStage.Instance();
         var collision = stage == null ? null : stage->AtkCollisionManager;
         if (collision != null && collision->IntersectingAddon != null && collision->IntersectingAddon != addon &&
-            ImGui.IsMouseHoveringRect(pos, pos + size, false))
-        {
-            inlineCount = true;
-            return;
-        }
+            ImGui.IsMouseHoveringRect(pos, pos + size, false)) return;
 
         ImGui.SetNextWindowPos(pos);
         ImGui.SetNextWindowSize(size);
@@ -81,15 +89,17 @@ public sealed unsafe partial class Plugin
             if (!ImGui.Begin("##CraftPivotBatch", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoBackground |
                 ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoFocusOnAppearing |
                 ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoScrollWithMouse)) return;
-            inlineCount = true;
-            // The game reserves extra space below the visible button face.
-            // Cover only Quick Synthesis, leaving the notebook visible between controls.
-            var draw = ImGui.GetWindowDrawList();
-            float center = middle->ScreenY + Math.Min(middle->Height * .5f, 10f) * scale + ImGui.GetMainViewport().Pos.Y;
-            draw.AddRectFilled(new Vector2(middle->ScreenX + ImGui.GetMainViewport().Pos.X, center - 10 * scale),
-                new Vector2(Math.Min(pos.X + width, middle->ScreenX + middle->Width * scale + ImGui.GetMainViewport().Pos.X),
-                    center + 11 * scale), 0xFF292929, 5 * scale);
-            float unit = Math.Min(width / 126f, height / 20f);
+            float center = anchor->ScreenY + Math.Min(anchor->Height * .5f, quick == null ? 11f : 10f) * scale
+                + ImGui.GetMainViewport().Pos.Y;
+            if (quick != null)
+            {
+                // Only the regular log needs its full-size Quick Synthesis button covered.
+                float left = anchor->ScreenX + ImGui.GetMainViewport().Pos.X;
+                ImGui.GetWindowDrawList().AddRectFilled(new Vector2(left, center - 10 * scale),
+                    new Vector2(Math.Min(pos.X + width, left + anchor->Width * scale), center + 11 * scale),
+                    0xFF292929, 5 * scale);
+            }
+            float unit = quick == null ? scale : Math.Min(width / 126f, height / 20f);
             ImGui.SetWindowFontScale(11.8f * unit / Unit);
             float h = Unit + 6 * unit;
             ImGui.SetCursorPos(new Vector2(2 * unit, Math.Max(0, center - pos.Y - h / 2)));
@@ -102,12 +112,16 @@ public sealed unsafe partial class Plugin
             ImGui.PushStyleColor(ImGuiCol.TextSelectedBg, 0xAA386B99u);
             try
             {
-                ImGui.BeginDisabled(!quick->IsEnabled || auto.Running || transitioning);
-                bool clicked = LogButton("QS", 24 * unit, h);
-                ImGui.EndDisabled();
-                if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip("Quick Synthesis");
-                ImGui.SameLine();
-                QuantityControls(width - 30 * unit, h, unit, true);
+                bool clicked = false;
+                if (quick != null)
+                {
+                    ImGui.BeginDisabled(!quick->IsEnabled || auto.Running || transitioning);
+                    clicked = LogButton("QS", 24 * unit, h);
+                    ImGui.EndDisabled();
+                    if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip("Quick Synthesis");
+                    ImGui.SameLine();
+                }
+                QuantityControls(width - (quick == null ? 4 : 30) * unit, h, unit);
                 if (clicked && ReadSelection() == recipe && addon->NumBlockingAddons == 0)
                     PressNativeButton(addon, quick);
             }
@@ -167,19 +181,17 @@ public sealed unsafe partial class Plugin
         return clicked;
     }
 
-    private void QuantityControls(float width, float height, float scale, bool inLog = false)
+    private void QuantityControls(float width, float height, float scale)
     {
         int maximum = craftLimit ?? 1;
-        float step = (inLog ? 16 : 17) * scale, maxWidth = (inLog ? 29 : 31) * scale;
-        bool Press(string label, float size) => inLog ? LogButton(label, size, height) : ImGui.Button(label, new Vector2(size, height));
+        float step = 16 * scale, maxWidth = 29 * scale;
         float field = Math.Max(24 * scale, width - 2 * step - maxWidth - 3 * ImGui.GetStyle().ItemSpacing.X);
         ImGui.BeginDisabled(craftCount <= 1);
-        if (Press("-", step)) craftCount--;
+        if (LogButton("-", step, height)) craftCount--;
         ImGui.EndDisabled();
         ImGui.SameLine();
         ImGui.SetNextItemWidth(field);
-        if (inLog) ImGui.PushStyleColor(ImGuiCol.Text, 0xFFA8DCFFu);
-        else ImGui.PushStyleColor(ImGuiCol.Text, Gold);
+        ImGui.PushStyleColor(ImGuiCol.Text, 0xFFA8DCFFu);
         ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, scale * 2);
         ImGui.BeginDisabled(maximum < 1);
         string entered = craftCount.ToString();
@@ -190,18 +202,15 @@ public sealed unsafe partial class Plugin
             // Discard the active text buffer if the typed or pasted value was out of range.
             if (entered != craftCount.ToString()) countEdit++;
         }
-        if (inLog)
+        var min = ImGui.GetItemRectMin();
+        var max = ImGui.GetItemRectMax();
+        var draw = ImGui.GetWindowDrawList();
+        if (!ImGui.IsItemActive())
         {
-            var min = ImGui.GetItemRectMin();
-            var max = ImGui.GetItemRectMax();
-            var draw = ImGui.GetWindowDrawList();
-            if (!ImGui.IsItemActive())
-            {
-                draw.AddRectFilled(min, max, 0xFF191919, 3 * scale);
-                LogLabel(craftCount.ToString(), min, max, 0xFFA8DCFF);
-            }
-            draw.AddRect(min, max, ImGui.IsItemActive() || ImGui.IsItemHovered() ? 0xFF86B5DBu : 0xFF514D47u, 3 * scale);
+            draw.AddRectFilled(min, max, 0xFF191919, 3 * scale);
+            LogLabel(craftCount.ToString(), min, max, 0xFFA8DCFF);
         }
+        draw.AddRect(min, max, ImGui.IsItemActive() || ImGui.IsItemHovered() ? 0xFF86B5DBu : 0xFF514D47u, 3 * scale);
         ImGui.EndDisabled();
         ImGui.PopStyleVar();
         ImGui.PopStyleColor();
@@ -209,9 +218,9 @@ public sealed unsafe partial class Plugin
             ImGui.SetTooltip(craftLimit is int available ? $"Crafts available: {available:N0}" : "Waiting for the crafting log quantity.");
         ImGui.SameLine();
         ImGui.BeginDisabled(craftCount >= maximum);
-        if (Press("+", step)) craftCount++;
+        if (LogButton("+", step, height)) craftCount++;
         ImGui.SameLine();
-        if (Press("Max", maxWidth)) craftCount = maximum;
+        if (LogButton("Max", maxWidth, height)) craftCount = maximum;
         ImGui.EndDisabled();
     }
 }
