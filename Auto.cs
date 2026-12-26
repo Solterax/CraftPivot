@@ -71,6 +71,7 @@ public sealed unsafe partial class Plugin
         if (am->AnimationLock > 0) { auto.Pause($"Animation lock   {am->AnimationLock:F1}s"); return; }
         if (am->ActionQueued) { auto.Pause("Game has an action queued"); return; }
         if (am->CastActionId != 0) { auto.Pause("Cast in progress"); return; }
+        int minimum = plan.FinishStall && config.EndCraftIfStalled ? 0 : requiredQuality;
         var move = plan.Moves[0];
         if (Specialist.CostsItem(move))
         {
@@ -87,7 +88,7 @@ public sealed unsafe partial class Plugin
             { auto.Stop("Expert action no longer safe. Recheck the craft."); return; }
         }
         else if (!Solver.Advance(x.R, x.S, Solver.Skills[(int)move - 1], out var n, replay: plan.FromRaphael) ||
-                !Completion.Allowed(x.R, n, requiredQuality))
+                !Completion.Allowed(x.R, n, minimum))
         {
             auto.Stop("Auto stopped. Invalid move or insufficient required quality.");
             return;
@@ -109,7 +110,7 @@ public sealed unsafe partial class Plugin
                 uint action = FindAction(player.ClassJob.RowId, candidate);
                 return action >= 100000 && am->GetActionStatus(ActionType.CraftAction, action) == 0;
             }
-            var fallback = Completion.Immediate(x.R, x.S, requiredQuality, Usable);
+            var fallback = Completion.Immediate(x.R, x.S, minimum, Usable);
             if (fallback == null) return;
             move = fallback.Moves[0];
             id = FindAction(player.ClassJob.RowId, move);

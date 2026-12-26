@@ -56,7 +56,7 @@ public sealed unsafe partial class Plugin
             config.PreferRaphael && macro?.Input == input ? macro : null,
             config.ExperimentalExpertSearch, specialist, stock,
             available.Miracles, available.Steady,
-            config.TimingMode, config.IntervalMs, count, Random.Shared.Next(int.MaxValue - Simulation.MaxCount));
+            config.TimingMode, config.IntervalMs, count, Random.Shared.Next(int.MaxValue - Simulation.MaxCount), config.EndCraftIfStalled);
     }
 
     private void StartSimulation(int? count = null)
@@ -115,7 +115,7 @@ public sealed unsafe partial class Plugin
         string Rate(int value) => $"{value:N0}  ({value / n:P2})";
         Pair("Successful crafts", Rate(result.Success), Ink, Good);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Reached the required progress and mandatory quality.");
-        Pair("Unfinished crafts", $"{result.Done - result.Success:N0}", Ink, result.Success == n ? Muted : Bad);
+        Pair("Unsuccessful crafts", $"{result.Done - result.Success:N0}", Ink, result.Success == n ? Muted : Bad);
         if (input.Target > 0) Pair($"Target quality   {input.Target:N0}", Rate(result.Target), Ink, Gold);
         if (input.Recipe.Stats.Target > 0)
         {
@@ -134,7 +134,8 @@ public sealed unsafe partial class Plugin
                 Pair("Heart and Soul / Quick Innovation / Rerolls", $"{result.Heart} / {result.Quick} / {result.Rerolls}", Ink, Muted);
                 if (input.Miracles + input.Charges > 0)
                     Pair("Material Miracle / Steady Hand uses", $"{result.Miracles} / {result.Steady}", Ink, Muted);
-                Pair("Stalled / blocked / step limit", $"{result.Done - result.Success - result.Blocked - result.Limited} / {result.Blocked} / {result.Limited}", Ink, Muted);
+                Pair("Finished below minimum", result.BelowMinimum.ToString("N0"), Ink, result.BelowMinimum > 0 ? Bad : Muted);
+                Pair("Stalled / blocked / step limit", $"{result.Done - result.Success - result.BelowMinimum - result.Blocked - result.Limited} / {result.Blocked} / {result.Limited}", Ink, Muted);
                 if (input.Recipe.Expert) Pair("Expert search", input.Expanded ? "Expanded" : "Default", Ink, Muted);
                 Pair("Raphael rotation", input.Rotation != null ? "Checked" : "None", Ink, Muted);
                 ImGui.TextWrapped("Each attempt starts with the same resources. Averages include unfinished crafts. Results are estimates and do not count toward your activity history.");
@@ -144,6 +145,7 @@ public sealed unsafe partial class Plugin
         if (Button("Copy results"))
             ImGui.SetClipboardText($"Craft Pivot {VersionText} | {input.Recipe.Name} | {status} | {n:N0} trials\n" +
                 $"Success {Rate(result.Success)} | Target {input.Target} reached {Rate(result.Target)} | Max quality {Rate(result.Max)}\n" +
+                $"Finished below minimum {result.BelowMinimum} | End craft if stalled {input.EndCraftIfStalled}\n" +
                 $"Mean quality {result.Quality/n:N1} | Steps {result.Steps/n:N2} | Delineations {result.Items} ({result.Items/n:N3} per trial)\n" +
                 $"Craftsmanship {input.Recipe.Craftsmanship} | Control {input.Recipe.Control} | CP {input.Recipe.Stats.MaxCp} | Seed {input.Seed}");
     }

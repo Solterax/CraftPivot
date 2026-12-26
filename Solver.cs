@@ -29,7 +29,7 @@ record struct State(int Step, int P, int Q, int D, int Cp, Condition Condition =
     // Hash only the fields that vary most within one layer. Equality still compares the full state.
     public override readonly int GetHashCode() => HashCode.Combine(P, Q, D, Cp, IQ, Inn, Manip, Combo);
 }
-record Plan(Move[] Moves, State End, string? Alternative = null, bool FromRaphael = false, bool ProgressReserve = false, bool Recheck = false);
+record Plan(Move[] Moves, State End, string? Alternative = null, bool FromRaphael = false, bool ProgressReserve = false, bool Recheck = false, bool FinishStall = false);
 
 static class Solver
 {

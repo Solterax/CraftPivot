@@ -28,6 +28,14 @@ static class CompletionChecks
         var plan = Resin.Project(r, last);
         check(Completion.Ensure(r, last, plan, 0) is { Moves: [Basic] }, "end-to-end specialist resin finish");
         var ordinary = r with { Goal = 400, BaseP = 100, Target = 5000 };
+        var stalled = new State(30, 300, 500, 5, 0);
+        check(Completion.OnStall(ordinary, stalled, null, false) == null, "stall override disabled");
+        check(Completion.OnStall(ordinary, stalled, null, true) is { FinishStall: true, Moves: [Basic], End.P: >= 400 },
+            "end an otherwise stalled craft below minimum");
+        check(Completion.OnStall(ordinary, stalled with { P = 0 }, null, true) == null, "no invalid progress finish");
+        check(Completion.OnStall(ordinary, stalled with { P = 160, D = 15 }, null, true) is { Moves: [Basic, Basic] },
+            "progress-only route can take multiple steps");
+        check(Completion.OnStall(ordinary, stalled, stall, true) == stall, "preserve an existing plan");
         var state = last with { P = 250, Q = 320, Cp = 7 };
         check(Completion.Ensure(ordinary, state, Solver.Solve(ordinary, state), 0) is { Moves: [Careful] }, "ordinary craft finishes below target");
         check(Completion.Ensure(ordinary, state with { Cp = 6, Condition = Condition.Good }, null, 0) is { Moves: [Intensive] }, "condition finisher");

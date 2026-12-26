@@ -31,6 +31,7 @@ public class Config : IPluginConfiguration
     public string? ActiveThemeName { get; set; }
     public Dictionary<string, int> ThemeColours { get; set; } = new();
     public bool AutoShow = true;
+    public bool EndCraftIfStalled = true;
     public bool ReplaceSynthesize = true;
     public bool Delineations = false;
     public bool Learn = true;
@@ -303,6 +304,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                     var rerollOdds = input.S.Special.Can(Move.CarefulObservation)
                         ? book.CachedRead(live!, input.S.MiracleActive ? 4 : 3, (int)input.S.Condition, false, config.Learn).Used : odds;
                     int required = requiredQuality;
+                    bool finishStalls = config.EndCraftIfStalled;
                     var rotation = config.PreferRaphael ? macro : null;
                     uint activeRecipe = (uint)recipeId;
                     int flags = live!.Flags;
@@ -347,6 +349,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                             measure.Stage = "Finding a safe finish";
                             result = Completion.Ensure(input.R, input.S, result, required, token);
                         }
+                        result = Completion.OnStall(input.R, input.S, result, finishStalls, token);
                         measure.Us = (long)System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMicroseconds;
                         measure.Bytes = GC.GetAllocatedBytesForCurrentThread() - before;
                         return result;

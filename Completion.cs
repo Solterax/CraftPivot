@@ -24,6 +24,18 @@ static class Completion
         return best;
     }
 
+    // Only a missing route can relax the mandatory threshold. An action delay,
+    // a solver exception or a temporary game lock must never trigger this.
+    internal static Plan? OnStall(RecipeStats r, State s, Plan? plan, bool enabled, CancellationToken token = default)
+    {
+        if (!enabled || plan is { Moves.Length: > 0 } || s.D <= 0 || s.P >= r.Goal) return plan;
+        token.ThrowIfCancellationRequested();
+        // Keep the remaining duty charges and delineations. Prefer a legal finish in one step.
+        var finish = Immediate(r, s, 0) ?? Solver.ProgressRoute(r, s with { Charges = 0 }, 0, token);
+        if (finish == null) return null;
+        return finish with { FinishStall = true, End = finish.End with { Charges = s.Charges } };
+    }
+
     internal static Plan? Ensure(RecipeStats r, State s, Plan? plan, int minimum, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();

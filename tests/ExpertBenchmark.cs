@@ -73,6 +73,20 @@ static class ExpertBenchmark
             throw new Exception($"Normal recipe failed. {total}");
         var book = new ConditionBook([]);
         var row = book.Find(37987, "Archaeological Extraction Resin", 15, false, true);
+        var baseBook = new ConditionBook([]);
+        var aqueduct = baseBook.Find(Recipe, Macro.Input.Name, Flags, true, true);
+        var stalledInput = input with
+        {
+            Rotation = null, Target = Minimum,
+            Rates = Enumerable.Range(0, 5).Select(mode => ConditionBook.All.Select(c =>
+                baseBook.Read(aqueduct, mode, (int)c, learn: false).Used).ToArray()).ToArray()
+        };
+        var stopped = Simulation.Attempt(stalledInput, 81255701);
+        var ended = Simulation.Attempt(stalledInput with { EndCraftIfStalled = true }, 81255701);
+        var counted = new TrialTotals().Add(ended, stalledInput);
+        if (stopped.Outcome != TrialOutcome.Stalled || ended.Outcome != TrialOutcome.BelowMinimum ||
+            ended.Steps != stopped.Steps + 1 || counted.Success != 0 || counted.BelowMinimum != 1)
+            throw new Exception("Stalled Aqueduct trial must finish as a failure only when enabled");
         var cosmic = easy with
         {
             Recipe = easy.Recipe with { Id = 37987, Stats = new(100, 315, 305, 7200, 24100, 80, 776, true, true) },

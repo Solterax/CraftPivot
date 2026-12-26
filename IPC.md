@@ -83,6 +83,7 @@ Record `LastResult.Sequence` before starting. The counter resets on plugin reloa
 | `Success` | Completions meeting mandatory quality. |
 | `Target`, `Max` | Successful crafts reaching the configured target or maximum quality, respectively. |
 | `Steps`, `Delineations`, `Miracles`, `Steady` | Total steps and resources used. |
+| `BelowMinimum` | Finished progress below mandatory quality. These are failed crafts. |
 | `Blocked`, `Limited` | Attempts blocked by an invalid action or stopped at the simulation limit. |
 
 Counts are cumulative for the run. Divide `Success`, `Target` or `Max` by `Done` when `Done > 0` to calculate rates.

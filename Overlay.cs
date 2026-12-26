@@ -290,6 +290,9 @@ public sealed partial class Plugin
         bool edit = ImGui.Checkbox("Show in crafting logs and during synthesis", ref config.AutoShow);
         edit |= ImGui.Checkbox("Replace Synthesize with Start Crafting", ref config.ReplaceSynthesize);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Use Craft Pivot's food, medicine, repeat count and Auto settings from the crafting log.");
+        edit |= ImGui.Checkbox("End craft if stalled", ref config.EndCraftIfStalled);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("If the solver has no plan, finish progress when possible.\nBelow the required quality, the craft fails and the batch stops.");
         edit |= ImGui.Checkbox("Learn from observed conditions", ref config.Learn);
         edit |= ImGui.Checkbox("Expanded expert search (experimental)", ref config.ExperimentalExpertSearch);
         if (ImGui.IsItemHovered())
@@ -379,7 +382,8 @@ public sealed partial class Plugin
         else ImGui.TextDisabled("Waiting for craft data...");
         ImGui.EndGroup();
         if (!ImGui.IsItemHovered()) return;
-        string reason = transitioning ? "Finishing previous action" :
+        string reason = plan?.FinishStall == true ? "Solver stalled. Finishing progress even if quality falls short." :
+            transitioning ? "Finishing previous action" :
             auto.Message.Length > 0 ? auto.Message :
             snapshot == null ? "Reading synthesis" :
             pending == null || !pending.IsCompleted ? SolverWait(Environment.TickCount64) :

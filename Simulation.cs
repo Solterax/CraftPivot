@@ -5,15 +5,15 @@ namespace CraftPivot;
 // Snapshot everything on the framework thread. The worker has no game or inventory handles.
 internal sealed record SimulationInput(MacroInput Recipe, int Target, int Minimum, int Flags,
     double[][][] Rates, Raphael? Rotation, bool Expanded, bool SpecialistEnabled, int Stock,
-    int Miracles, int Charges, int TimingMode, int IntervalMs, int Count, int Seed);
+    int Miracles, int Charges, int TimingMode, int IntervalMs, int Count, int Seed, bool EndCraftIfStalled = false);
 
-internal enum TrialOutcome { Success, Stalled, Blocked, Limit }
+internal enum TrialOutcome { Success, Stalled, Blocked, Limit, BelowMinimum }
 internal readonly record struct Trial(TrialOutcome Outcome, int Quality, int Steps, int Heart, int Quick, int Rerolls,
     int Miracles, int Steady);
 
 internal sealed record TrialTotals(int Done = 0, int Success = 0, int Target = 0, int Max = 0, long Quality = 0,
     long Steps = 0, int Heart = 0, int Quick = 0, int Rerolls = 0, int Miracles = 0, int Steady = 0,
-    int Blocked = 0, int Limited = 0)
+    int Blocked = 0, int Limited = 0, int BelowMinimum = 0)
 {
     internal int Items => Heart + Quick + Rerolls;
     internal TrialTotals Add(Trial t, SimulationInput input)
@@ -22,7 +22,8 @@ internal sealed record TrialTotals(int Done = 0, int Success = 0, int Target = 0
         return new(Done + 1, Success + (ok ? 1 : 0), Target + (ok && t.Quality >= input.Target ? 1 : 0),
             Max + (ok && t.Quality >= input.Recipe.Stats.Target ? 1 : 0), Quality + t.Quality, Steps + t.Steps,
             Heart + t.Heart, Quick + t.Quick, Rerolls + t.Rerolls, Miracles + t.Miracles, Steady + t.Steady,
-            Blocked + (t.Outcome == TrialOutcome.Blocked ? 1 : 0), Limited + (t.Outcome == TrialOutcome.Limit ? 1 : 0));
+            Blocked + (t.Outcome == TrialOutcome.Blocked ? 1 : 0), Limited + (t.Outcome == TrialOutcome.Limit ? 1 : 0),
+            BelowMinimum + (t.Outcome == TrialOutcome.BelowMinimum ? 1 : 0));
     }
 }
 
@@ -111,6 +112,7 @@ internal static class Simulation
                     plan = Specialist.Improve(r, s, plan, rerolls[c], input.Minimum);
                     plan = Completion.Ensure(r, s, plan, input.Minimum, token);
                 }
+                plan = Completion.OnStall(r, s, plan, input.EndCraftIfStalled, token);
                 if (opening && cache!.Nodes.Count < 1024 && plan != null)
                 {
                     parent = cache.Nodes.Count + 1;
@@ -158,14 +160,14 @@ internal static class Simulation
                 ? plan.Recheck && risk.Allowed(r, s, move) &&
                   risk.Apply(r, s, move, roll, out next, out var needsBuff) && !needsBuff
                 : Solver.Advance(r, s, Solver.Skills[(int)move - 1], out next, replay: plan.FromRaphael);
-            if (!valid || !Completion.Allowed(r, next, input.Minimum)) return End(TrialOutcome.Blocked);
+            if (!valid || !Completion.Allowed(r, next, plan.FinishStall ? 0 : input.Minimum)) return End(TrialOutcome.Blocked);
             if (move == Eye) next.Q = recipe.Stats.Target;
             waits = Expert.CountWaits(s, next, waits);
             tail = plan.Moves[1..];
             next.MiracleActive = remainingMs > 0;
             next.Condition = Draw(input.Rates[next.MiracleActive ? 1 : 0][c], random);
             s = next;
-            if (s.P >= r.Goal) return End(TrialOutcome.Success);
+            if (s.P >= r.Goal) return End(s.Q >= input.Minimum ? TrialOutcome.Success : TrialOutcome.BelowMinimum);
         }
         return End(TrialOutcome.Limit);
     }

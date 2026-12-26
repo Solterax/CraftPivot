@@ -127,7 +127,7 @@ public sealed unsafe partial class Plugin
             RecipeId = simulated?.Recipe.Id, Requested = simulated?.Count, Running = running,
             Cancelled = task?.IsCanceled == true, Error = simulationError ?? task?.Exception?.GetBaseException().Message,
             t.Done, t.Success, t.Target, t.Max, t.Steps, Delineations = t.Items, t.Miracles, t.Steady,
-            t.Blocked, t.Limited
+            t.Blocked, t.Limited, t.BelowMinimum
         });
     }
 }
