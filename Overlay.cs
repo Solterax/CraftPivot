@@ -155,6 +155,7 @@ public sealed partial class Plugin
         // Keep the action row stable. Only expanded live content needs a resizable scroll area.
         bool expanded = live && (detailsOpen || settings);
         var flags = expanded ? ImGuiWindowFlags.None : ImGuiWindowFlags.AlwaysAutoResize;
+        if (live && !expanded) flags |= ImGuiWindowFlags.NoScrollbar;
         float height = expanded ? Math.Min(maxHeight, liveHeight > 0 ? liveHeight : Unit * 29) : compactHeight;
         if (anchor is { } window)
         {
