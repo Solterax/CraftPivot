@@ -267,13 +267,19 @@ readonly struct ExpertRisk(int minimum)
         return new(pass, pass && s.Q >= r.Target, start.Special.Stock - s.Special.Stock, count, Math.Min(minimum, s.Q));
     }
 
+    // A small progress requirement can still leave a long mandatory quality phase.
+    internal static bool QualityHeavy(RecipeStats r, int required) =>
+        r.Goal <= 6 * r.BaseP && required >= 80 * r.BaseQ && r.Durability >= 60;
+
     internal static bool Demanding(RecipeStats r, int required, State s = default) =>
-        required > 0 && required >= (LimitedDurability(r, s) ? 60 : 66) * r.BaseQ && required >= .9 * r.Target && r.Goal >= 20 * r.BaseP &&
+        required > 0 && required >= .9 * r.Target &&
+        (LimitedDurability(r, s) && required >= 54 * r.BaseQ && r.Goal >= 19 * r.BaseP ||
+         required >= 66 * r.BaseQ && r.Goal >= 20 * r.BaseP || QualityHeavy(r, required)) &&
         r.Level >= 98 && r.BaseP > 0 && r.BaseQ > 0;
 
     // A short durability bar makes repeated repairs expensive when no duty aid is usable.
     internal static bool LimitedDurability(RecipeStats r, State s) =>
-        r.Durability <= 35 && !s.DutyUsed && s.Charges == 0 && s.Steady == 0 && s.Miracles == 0 && !s.MiracleActive;
+        r.Durability <= 40 && !s.DutyUsed && s.Charges == 0 && s.Steady == 0 && s.Miracles == 0 && !s.MiracleActive;
 
     // The rollout model has no timed duty actions. Use it after the last effect ends.
     internal static bool Eligible(RecipeStats r, State s, int required) =>

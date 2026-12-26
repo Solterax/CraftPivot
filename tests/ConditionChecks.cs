@@ -22,7 +22,9 @@ static class ConditionChecks
         var repair = Expert.PlanStep(oizys, fragile, 21000, regular, reroll, null, 0);
         check(repair?.Moves[0] == Mend, "repair Oizys Essentials instead of fishing at two durability");
         var ready = fragile with { D = 15, Inn = 0 };
-        check(Expert.PlanStep(oizys, ready, 21000, regular, reroll, null, 0)?.Moves[0] == Manipulation,
+        check(Expert.PlanStep(oizys, ready, 21000, regular, reroll, null, 0)?.Moves[0] == Veneration,
+            "prioritize Primed Veneration while substantial progress remains without Pliant");
+        check(Expert.PlanStep(oizys, ready with { Ven = 3 }, 21000, regular, reroll, null, 0)?.Moves[0] == Manipulation,
             "use Primed Manipulation with usable durability");
         var centered = ready with { Condition = Centered };
         check(Expert.PlanStep(oizys, centered, 21000, regular, reroll, null, 0)?.Moves[0] == Rapid &&

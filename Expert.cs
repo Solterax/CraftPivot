@@ -105,12 +105,18 @@ static class Expert
     // None hands the current decision back to the full planner.
     private static Move DemandingSetup(RecipeStats r, State s, int minimum, double[] odds, int waits)
     {
-        if (s.Heart || s.GS > 0 || s.Step >= 84 || s.Q >= minimum) return None;
+        // On long unaided crafts, allow more time to find discounted repairs.
+        // Robust forces Sturdy, so keep the setup policy but never wait for Pliant on that step.
+        bool longCraft = !s.DutyUsed && s.Charges == 0 && s.Miracles == 0 && !s.MiracleActive && s.Steady == 0 &&
+            r.Durability >= 60 && minimum >= 80 * r.BaseQ && r.Goal >= 30 * r.BaseP &&
+            (odds[(int)Pliant] >= .14 || s.Condition == Robust);
+        if (s.Heart || s.GS > 0 || s.Step >= (longCraft ? 96 : 84) || s.Q >= minimum) return None;
         if (s.Step == 1) return Reflect;
         int left = r.Goal - s.P;
+        bool qualityHeavy = ExpertRisk.QualityHeavy(r, minimum);
         bool progress = left > r.BaseP * 180 / 100;
         bool urgent = progress && (s.Cp <= 180 || minimum - s.Q < 25 * r.BaseQ);
-        if (s.Cp < 86 || !urgent && (s.Cp < 148 || minimum - s.Q <= 23 * r.BaseQ)) return None;
+        if (s.Cp < 86 || !urgent && (s.Cp < 148 || minimum - s.Q <= (qualityHeavy ? 27 : 23) * r.BaseQ)) return None;
 
         var c = s.Condition;
         bool sturdy = c is Sturdy or Robust;
@@ -119,7 +125,10 @@ static class Expert
         bool canTouch = s.D > cost;
         bool boosted = s.Inn > 0;
         bool shortBar = ExpertRisk.LimitedDurability(r, s);
-        bool seekPliant = waits < 4 && odds[(int)Pliant] >= .10 && s.Cp > 155;
+        // On a long duty-assisted craft, take a little more time to find a
+        // repair discount. Recheck the CP reserve after each actual Observe.
+        bool assisted = r.Durability >= 60 && s.DutyUsed && odds[(int)Pliant] >= .14;
+        bool seekPliant = waits < (longCraft ? 13 : qualityHeavy ? 15 : assisted ? 10 : 4) && odds[(int)Pliant] >= .10 && s.Cp > (assisted ? 125 : 155);
 
         // Set up three reliable Rapids with Veneration. If progress is close,
         // preserve the remaining Steady Hand steps for touches instead.
@@ -132,9 +141,31 @@ static class Expert
         if (s.Charges > 0 && s.Steady == 0 && left > 10 * r.BaseP && s.D >= 35)
             return s.Ven == 0 ? Veneration : Steady;
 
+        // Preserve Veneration during progress on tight, high-quality crafts
+        // where there is no chance of a discounted repair.
+        bool tight = shortBar && odds[(int)Pliant] == 0 && minimum >= 60 * r.BaseQ;
+        if (tight && progress && canTouch && !s.Free && s.Ven == 0 && left > 6 * r.BaseP &&
+            c is Normal or Primed && !boosted && s.Cp >= 215) return Veneration;
+
         // On a short bar, Primed Manipulation can restore more than a full repair.
         // Leave Centered and Sturdy for progress if a miss is still affordable.
         if (shortBar && s.D < 5 && s.Manip == 0 && !s.Free && s.Cp >= 88 && c != Good) return Mend;
+        // Spend a Manipulation tick on guaranteed quality when a touch would drain the short bar.
+        if (shortBar && r.Durability <= 30 && !progress && s.IQ == 10 && boosted &&
+            s.Manip > 0 && s.D <= 15 && !s.Free && c == Normal) return Finesse;
+        // For short unaided crafts without Pliant, avoid gambling when Careful
+        // Synthesis can leave progress within one more synthesis.
+        bool conserve = shortBar && odds[(int)Pliant] == 0 && c != GoodOmen;
+        // Set up a free Preparatory Touch with time to build two stacks.
+        if (tight && !progress && !s.Free && s.CanFree && s.IQ <= 8 && s.Inn >= 2 &&
+            c is Normal or Malleable) return Perfection;
+        if (conserve && canTouch && c is not (Good or Excellent))
+        {
+            if (progress && c != Malleable && left > r.BaseP * (s.Ven > 0 ? 2.7 : 1.8) &&
+                left <= r.BaseP * (s.Ven > 0 ? 3.9 : 3.0)) return Careful;
+            if (!progress && s.Combo == Observe && boosted && s.Cp > 160 && c != Centered)
+                return Advanced;
+        }
         if (shortBar && r.Manip && s.Cp >= 185)
         {
             if (c == Primed && s.Manip == 1 && s.D <= 20 && s.Cp >= 190) return Manipulation;
@@ -142,8 +173,10 @@ static class Expert
                 (c == Primed || c == Normal && s.Cp >= 215 && !s.Free || s.D <= 10 || s.D <= 15 && !sturdy && c != Centered)) return Manipulation;
         }
 
+        if (longCraft && c == Primed && s.Inn <= 1 && s.IQ >= 5 && !progress && canTouch) return Innovation;
         if (c == Pliant)
         {
+            if (longCraft && s.D <= 30 && s.Manip is 1 or 2) return s.D <= 15 ? FullMend : Mend;
             int room = r.Durability - s.D - (s.Manip > 0 ? 5 : 0);
             if (room >= 45) return FullMend;
             if (s.Manip == 0 && r.Manip && s.D <= r.Durability - 10) return Manipulation;
@@ -152,10 +185,13 @@ static class Expert
         }
 
         if (c is Good or Excellent)
-            return canTouch && ((shortBar ? boosted || s.IQ <= 6 : boosted && s.IQ >= 8) || c == Excellent || s.Cp > r.MaxCp - 20) ? Precise : Tricks;
+            return canTouch && ((shortBar || qualityHeavy ? boosted || s.IQ <= 6 : boosted && s.IQ >= 8) || c == Excellent || s.Cp > r.MaxCp - 20) ? Precise : Tricks;
 
         if (!canTouch)
         {
+            // Recover immediately while the remaining CP can still fund a finisher.
+            if (qualityHeavy && s.Manip == 0 && seekPliant && c != GoodOmen) return Observe;
+            if (qualityHeavy && s.Manip == 0 && !s.CanFree && s.Cp >= 205) return FullMend;
             if (s.Manip > 0)
             {
                 if (shortBar && !boosted && !progress) return Innovation;
@@ -170,12 +206,36 @@ static class Expert
             return None;
         }
 
+        if (qualityHeavy)
+        {
+            if (c == GoodOmen && s.Inn > 1 && s.Cp > 180) return Observe;
+            if (boosted && s.Combo != Observe && c is Normal or Primed or Malleable && !s.Free) return Observe;
+            if (boosted && s.Combo == Observe) return Advanced;
+            if (c == GoodOmen && s.Inn <= 1) return Innovation;
+        }
+        // Keep the last synthesis reliable when Careful puts a Basic within reach.
+        if (assisted && progress && left <= r.BaseP * 3 && c != Malleable && !s.Free) return Careful;
         if (progress && left > 6 * r.BaseP && s.Ven == 0 && s.Cp > 160 && !s.Expedience &&
             (c is Primed or Pliant || s.Step == 2 || left > 12 * r.BaseP && c == Normal))
             return Veneration;
         if (s.Free) return boosted ? Prep : Innovation;
+        // Taller bars can afford an Observe between Innovation touches.
+        if (shortBar && r.Durability > 35 && !progress && boosted && s.Combo != Observe &&
+            c is Normal or Malleable or Primed) return Observe;
         if (shortBar && progress && (c == Centered || sturdy || c == Malleable)) return Rapid;
         if (shortBar && !progress && !boosted && !s.Expedience) return Innovation;
+        // On a short bar, turn a Manipulation tick into quality and preserve durability
+        // for the finisher. Spend the final Innovation step before it expires.
+        if (shortBar && r.Durability > 35 &&
+            !progress && boosted && s.Cp > 160)
+        {
+            if (s.Combo == Observe && c != Centered) return Advanced;
+            if (s.IQ == 10 && s.D <= 15 && s.Manip > 0 && c != Centered) return Finesse;
+            if (s.Inn == 1 && s.Manip > 0 && !s.Expedience && c is Normal or Primed) return Prudent;
+        }
+        // Set up discounted Advanced Touch from an unproductive condition.
+        if (conserve && !progress && boosted && s.Combo != Observe && waits < 3 &&
+            s.Step < 72 && !s.Expedience && c is Normal or Primed or Malleable) return Observe;
         if (urgent && (c == Centered || sturdy || c == Malleable || !boosted)) return Rapid;
         if (progress && left > 10 * r.BaseP && s.Ven == 0 && !boosted && !sturdy && c != Centered && c != Malleable)
             return Veneration;
@@ -185,9 +245,10 @@ static class Expert
         if (progress && (sturdy || c == Centered) && (!boosted || s.IQ >= 9 || left > r.BaseP * 15)) return Rapid;
         if (sturdy || c == Centered) return Hasty;
 
+        if (assisted && boosted && s.Combo == Observe && s.Cp > 160) return Advanced;
         if (c == Primed && s.Manip == 0 && s.D <= 25 && r.Manip && s.Cp >= 230) return Manipulation;
         if (c == Primed && progress && left > 10 * r.BaseP && s.Ven == 0 && boosted && s.Inn < 3 && s.D >= 25) return Veneration;
-        if (s.D <= 15 && s.Manip == 0 && seekPliant && !s.CanFree) return Observe;
+        if (s.D <= (assisted ? 20 : 15) && s.Manip == 0 && seekPliant && !s.CanFree) return Observe;
         if (!boosted) return Innovation;
         if (s.CanFree && s.D <= 20 && s.Manip == 0 && s.Inn >= 2) return Perfection;
         if (shortBar && s.Combo == Observe && s.Cp >= 200) return Advanced;
@@ -226,14 +287,40 @@ static class Expert
         {
             if (s.Q >= minimum && Completion.Immediate(r, s, minimum) is { } finish) return finish;
             if (previous is { Length: > 0 } && Solver.Replay(r, s, previous) is { } known && known.End.Q >= minimum)
+            {
+                // A stronger condition may let us skip several planned actions.
+                // Keep the existing route unless a shorter legal finish reaches the same goal.
+                if (known.Moves.Length > 2 && s.Condition is Good or Excellent or Pliant or Robust or Sturdy &&
+                    Solver.Forecast(r, s, token) is { } shorter && shorter.End.Q >= minimum &&
+                    shorter.Moves.Length < known.Moves.Length) return shorter;
                 return known;
+            }
             if (s.Heart && s.Cp <= 220 && s.Condition is not (Good or Excellent) &&
                 Solver.Advance(r, s, Solver.Skills[(int)Tricks - 1], out var restored))
                 return new([Tricks], restored, Recheck: true);
             if (s.Step > 1 && s.Miracles > 0 && !s.MiracleActive && s.Condition == Normal &&
                 s.GS == 0 && s.MM == 0 && s.Q < minimum - 23 * r.BaseQ)
                 return new([Miracle], s, Recheck: true);
+            // Look for a complete route before spending more turns on setup.
+            // These estimates only limit search cost. The plan must meet the real minimum.
+            int gap = minimum - s.Q;
+            if (s.IQ >= 4 && s.GS == 0 && s.Cp >= 148 && r.Goal - s.P <= r.BaseP * 540 / 100 &&
+                gap > 23 * r.BaseQ && gap <= 60 * r.BaseQ &&
+                s.Cp + 2 * s.D + 8 * s.Manip + (s.CanFree || s.Free ? 32 : 0) > gap * 11 / r.BaseQ - 35 &&
+                Solver.Forecast(r, s, token) is { } early && early.End.Q >= minimum) return early;
             var pick = DemandingSetup(r, s, minimum, odds, waits);
+            // Without repair discounts, estimate the remaining work in CP.
+            // Reroll weak conditions before a risky Rapid or a boosted touch
+            // only if durability, free actions and CP leave a deficit.
+            if (ExpertRisk.LimitedDurability(r, s) && minimum >= 60 * r.BaseQ && odds[(int)Pliant] == 0 &&
+                s.Step is > 1 and < 94 && s.GS == 0 && !s.Heart && s.Cp is > 120 and <= 600 &&
+                s.Condition is Normal or Primed or Malleable &&
+                (pick == Rapid && s.Condition != Malleable || s.Inn > 0 && s.D > 10 && s.IQ >= 6) &&
+                (minimum - s.Q) * 11 / r.BaseQ + (r.Goal - s.P) * 5 / r.BaseP >
+                s.Cp + 2 * s.D + 8 * s.Manip + (s.CanFree || s.Free ? 32 : 0) &&
+                ExpertRisk.Activate(s, CarefulObservation, out var changed))
+                return new([CarefulObservation], changed, Recheck: true);
+
             // Reroll only when behind on both durability and the estimated CP budget.
             int budget = (minimum - s.Q) / Math.Max(1, (r.BaseQ * 13 + 50) / 100)
                 + (r.Goal - s.P) / Math.Max(1, (r.BaseP * 3 + 5) / 10) - 30;
@@ -242,6 +329,20 @@ static class Expert
                 (rerollOdds[(int)Pliant] > 0 || s.Condition is Robust or GoodOmen) &&
                 pick is FullMend or None && s.Cp < budget && ExpertRisk.Activate(s, CarefulObservation, out var roll))
                 return new([CarefulObservation], roll, Recheck: true);
+            // Preserve a reliable synthesis while funding a final quality push.
+            if (s.Cp <= 190 && s.GS == 0 && s.Step < 94 && minimum - s.Q > 15 * r.BaseQ &&
+                s.IQ >= 8 && !s.Heart && r.Goal - s.P <= r.BaseP * 180 / 100 && s.Manip == 0 &&
+                s.D <= 15 && !s.DutyUsed && s.Charges == 0 && s.Miracles == 0 && !s.MiracleActive && s.Steady == 0)
+            {
+                // Heart and Soul unlocks Tricks of the Trade on the same step.
+                if (r.Durability <= 35 && minimum >= 60 * r.BaseQ && odds[(int)Pliant] == 0 &&
+                    s.Cp <= 140 && s.Condition is Normal or Primed or Malleable &&
+                    ExpertRisk.Activate(s, HeartAndSoul, out var heart))
+                    return new([HeartAndSoul], heart, Recheck: true);
+                if (r.Durability >= 60 && minimum >= 80 * r.BaseQ && r.Goal >= 30 * r.BaseP &&
+                    s.Condition == Pliant && s.D <= 10 && s.Cp >= 110 && minimum - s.Q > 22 * r.BaseQ)
+                    pick = FullMend;
+            }
             if (pick == None) pick = DemandingRecovery(r, s, minimum);
             if (pick != None && new ExpertRisk(minimum).Apply(r, s, pick, 0, out var next, out var appraisal) &&
                 Completion.Allowed(r, next, minimum))

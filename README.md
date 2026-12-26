@@ -100,15 +100,15 @@ On expert recipes that exclude Pliant, such as Oizys Essentials, the solver skip
 
 ### How Craft Pivot selects a strategy
 
-The demanding strategy works across jobs and CP values, with or without specialist actions. All three requirements must be met.
+At level 98 and above, the demanding strategy applies when mandatory quality is at least 90% of the target and the recipe meets one of these profiles. Multipliers use your base progress and quality gains.
 
-| Requirement | Minimum |
-| --- | --- |
-| Crafter level | 98 |
-| Required progress | 20 times base progress |
-| Mandatory quality | 90% of the target and 66 times base quality |
+| Profile | Progress | Mandatory quality |
+| --- | --- | --- |
+| Standard demanding recipe | At least 20x | At least 66x |
+| Up to 40 durability with no available, active or spent duty action | At least 19x | At least 54x |
+| At least 60 durability with high quality requirements | Up to 6x | At least 80x |
 
-For recipes with **35 durability or less**, the quality multiplier drops to **60** when no duty action is available, active or previously spent. This includes precrafts with only reserved charges. The planner favors Primed Manipulation, Rapid Synthesis on Centered and discounted Advanced Touch after Observe.
+Precrafts with only reserved charges qualify for the short durability profile. Craft Pivot checks for a complete finish before spending more turns on setup. On Good, Excellent, Pliant, Robust or Sturdy it can replace the remaining rotation with a shorter one that still meets mandatory quality.
 
 Other recipes use the regular expert planner. The [Archaeological Extraction Resin preset](#archaeological-extraction-resin) keeps priority when applicable.
 
@@ -116,7 +116,7 @@ Other recipes use the regular expert planner. The [Archaeological Extraction Res
 
 Centered can show a separate optional gamble with quality estimates for both outcomes. Demanding expert recipes can also use uncertain actions directly, including in Auto. The overlay shows their success chance.
 
-The expert planner evaluates the likely response to the next condition, reserves progress resources and looks for buffed Byregot's Blessing finishes. It keeps a passing route when available. On demanding high-minimum recipes, the overlay labels the early progress reserve separately from a quality forecast. Only the next action is intended for use before replanning. The setup policy stops adding speculative Observes after four in a row. A separate finishing combo can still use Observe. A missed personal target allows completion. A recipe's mandatory minimum still applies.
+The expert planner evaluates the likely response to the next condition, reserves progress resources and looks for buffed Byregot's Blessing finishes. It keeps a passing route when available. On demanding high-minimum recipes, the overlay labels the early progress reserve separately from a quality forecast. Only the next action is intended for use before replanning. The usual setup limit is four consecutive Observes. Selected demanding recipes can wait up to 10, 13 or 15 turns for a discounted repair when Pliant is possible and CP allows. A separate finishing combo can still use Observe. A missed personal target allows completion. A recipe's mandatory minimum still applies.
 
 The setup opens with Reflect, uses Veneration for progress, and favors Tricks of the Trade while building Inner Quiet. During Innovation it can use Hasty Touch even at ten stacks. It can use surplus durability to build quality before committing to Byregot's Blessing. Misses still cost durability. The solver checks both outcomes of risky actions and confirms Final Appraisal separately to avoid premature completion.
 

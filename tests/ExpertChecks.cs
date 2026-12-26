@@ -42,6 +42,15 @@ static class ExpertChecks
         var reserve = Expert.PlanStep(hard, opener, 31500, odds, odds, null, 0);
         if (reserve is not { Moves: [Reflect], Recheck: true })
             throw new Exception("Demanding expert setup missed the Reflect opener");
+        var shortcutStart = new State(40, 11249, 28000, 25, 150, Condition.Good, IQ: 10);
+        var shortcut = Expert.PlanStep(hard, shortcutStart, 31500, odds, odds, [Innovation, Strides, Blessing, Basic], 0);
+        if (shortcut is not { Moves: [Blessing, Basic] } || shortcut.End.Q < 31500 || shortcut.End.P < hard.Goal)
+            throw new Exception("Good should shorten a known finish without losing the mandatory quality");
+        var limited = hard with { Durability = 40, Goal = 19 * hard.BaseP, Target = 54 * hard.BaseQ };
+        if (!ExpertRisk.Demanding(limited, limited.Target) ||
+            ExpertRisk.Demanding(limited, limited.Target, opener with { Charges = 1 }) ||
+            !ExpertRisk.Demanding(hard with { Goal = 1700, Target = 29700 }, 29700))
+            throw new Exception("Incorrect expert routing on short or quality-heavy recipes");
         var last = new State(40, 11249, 31499, 5, 0);
         if (Expert.PlanStep(hard, last, 31500, odds, odds, null, 0) != null)
             throw new Exception("Expert allowed a below-minimum finish");
