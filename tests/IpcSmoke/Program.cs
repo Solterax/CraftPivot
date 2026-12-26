@@ -49,7 +49,7 @@ for (var i = 0; i < 2; i++)
 Console.WriteLine("All nine IPC calls passed two load/unload cycles.");
 
 var listeners = new HashSet<(object, string, Delegate)>();
-Field("starts").SetValue(plugin, Array.CreateInstance(Field("starts").FieldType.GetElementType()!, 2));
+Field("starts").SetValue(plugin, Array.CreateInstance(Field("starts").FieldType.GetElementType()!, 3));
 Field("lifecycle").SetValue(plugin, Gate.Make(typeof(IAddonLifecycle), (method, args) =>
 {
     var key = (args![0]!, (string)args[1]!, (Delegate)args[2]!);
@@ -59,8 +59,8 @@ Field("lifecycle").SetValue(plugin, Gate.Make(typeof(IAddonLifecycle), (method, 
 for (int i = 0; i < 2; i++)
 {
     typeof(Plugin).GetMethod("RegisterSynthesisButtons", flags)!.Invoke(plugin, null);
-    Check(listeners.Count == 6 && listeners.Count(l => l.Item2 == "RecipeNote") == 3 &&
-        listeners.Count(l => l.Item2 == "WKSRecipeNotebook") == 3);
+    Check(listeners.Count == 9 && listeners.Count(l => l.Item2 == "RecipeNote") == 3 &&
+        listeners.Count(l => l.Item2 == "WKSRecipeNotebook") == 3 && listeners.Count(l => l.Item2 == "RecipeNotePraticeSetting") == 3);
     typeof(Plugin).GetMethod("RemoveSynthesisButtons", flags)!.Invoke(plugin, null);
     Check(listeners.Count == 0);
 }

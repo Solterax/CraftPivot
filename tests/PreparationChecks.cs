@@ -12,6 +12,21 @@ static class PreparationChecks
         check(!food.Matches(49, 10694, 30) && !food.Matches(48, 10694, 0) && !food.Matches(48, 10695, 30), "wrong or expired buff");
         check(medicine.Matches(49, 100, 30) && medicine.Matches(49, 10101, 30), "preserve stronger HQ buff");
         var p = new Preparation(recipe, 1, food, medicine, true, 0, 2);
+        var trial = new Preparation(recipe, 1, food, medicine, true, 0, 2, new(1250, true));
+        check(p.MatchesMode(false) && !p.MatchesMode(true) && trial.MatchesMode(true) && !trial.MatchesMode(false),
+            "real and trial starts must match the observed synthesis mode");
+        check(trial.Next(1, false, false, true, true) == Food && trial.Next(2, true, false, true, true) == Medicine,
+            "trial honors food and medicine");
+        trial.RequestedTrialDialog = trial.TrialDialogSeen = true;
+        trial.Sent(Start, 3);
+        trial.Enter();
+        check(trial.UseAuto && trial.Complete(100) && !trial.RequestedTrialDialog && !trial.TrialDialogSeen &&
+              trial.Trial == new TrialSettings(1250, true), "retain trial settings across repeats");
+        trial.Ready();
+        check(trial.Next(2000, true, true, false, false) == Start, "trial reuses active supplies");
+        trial.Sent(Start, 2001);
+        trial.Enter();
+        check(!trial.Complete(3000) && trial.Done == 2, "stop after requested trial count");
         check(p.SameMix([0, 2]) && p.SameMix([0, 2]) && !p.SameMix([0, 1]), "lock ingredient quality");
         check(p.Next(0, false, false, true, false) == Stop, "preflight both stocks before eating");
         check(p.Next(1, false, false, true, true) == Food, "first missing item");

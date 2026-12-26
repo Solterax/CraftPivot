@@ -9,13 +9,19 @@ namespace CraftPivot;
 public sealed unsafe partial class Plugin
 {
     private readonly IAddonLifecycle lifecycle;
-    private static readonly string[] RecipeLogs = ["RecipeNote", "WKSRecipeNotebook"];
+    private static readonly string[] RecipeLogs = ["RecipeNote", "WKSRecipeNotebook", TrialName];
     private const string StartLabel = "Start Crafting";
     private sealed record NativeStart(uint Recipe, nint TextNode, string Original);
-    private readonly NativeStart?[] starts = new NativeStart?[2];
+    private readonly NativeStart?[] starts = new NativeStart?[RecipeLogs.Length];
 
     private static AtkComponentButton* SynthesizeButton(AtkUnitBase* addon, bool cosmic) =>
         cosmic ? addon->GetComponentButtonById(50) : ((AddonRecipeNote*)addon)->SynthesizeButton;
+
+    private static int LogIndex(AddonArgs args) => args.AddonNameSpan.SequenceEqual("RecipeNotePraticeSetting"u8)
+        ? 2 : args.AddonNameSpan.SequenceEqual("WKSRecipeNotebook"u8) ? 1 : 0;
+
+    private AtkComponentButton* StartButton(AtkUnitBase* addon, int index) =>
+        index == 2 ? TrialButton(addon) : SynthesizeButton(addon, index == 1);
 
     private void RegisterSynthesisButtons()
     {
@@ -37,12 +43,12 @@ public sealed unsafe partial class Plugin
             lifecycle.UnregisterListener(AddonEvent.PreReceiveEvent, name, OnSynthesisClick);
             if (starts[i] == null) continue;
             var addon = (AtkUnitBase*)gui.GetAddonByName(name).Address;
-            if (addon != null && addon->IsReady) RestoreStart(i, SynthesizeButton(addon, i == 1));
+            if (addon != null && addon->IsReady) RestoreStart(i, StartButton(addon, i));
         }
     }
 
     private bool NativeStartAvailable(Preview recipe) =>
-        starts[recipe.Cosmic ? 1 : 0]?.Recipe == recipe.Id;
+        starts[recipe.Cosmic ? 1 : 0]?.Recipe == recipe.Id || TrialDialog() != null;
 
     private void RestoreStart(int index, AtkComponentButton* button)
     {
@@ -56,8 +62,8 @@ public sealed unsafe partial class Plugin
 
     private void UpdateSynthesisButton(AddonEvent type, AddonArgs args)
     {
-        bool cosmic = args.AddonNameSpan.SequenceEqual("WKSRecipeNotebook"u8);
-        int i = cosmic ? 1 : 0;
+        int i = LogIndex(args);
+        bool cosmic = i == 1;
         var addon = (AtkUnitBase*)args.Addon.Address;
         if (type == AddonEvent.PreFinalize || addon == null || !addon->IsReady)
         {
@@ -65,9 +71,10 @@ public sealed unsafe partial class Plugin
             return;
         }
         if (starts[i] == null && (context.Selection?.Cosmic != cosmic || !config.ReplaceSynthesize)) return;
-        var button = SynthesizeButton(addon, cosmic);
+        var button = StartButton(addon, i);
         if (!config.ReplaceSynthesize || context.Live || context.Dismissed || !(config.AutoShow || settings || preparation != null)
             || context.Selection is not { } recipe || recipe.Cosmic != cosmic
+            || i == 2 && ReadTrialSettings(addon) == null
             || button == null || !button->IsEnabled || button->ButtonTextNode == null || !HasStartEvent(addon, button, null))
         {
             RestoreStart(i, button);
@@ -104,11 +111,12 @@ public sealed unsafe partial class Plugin
     {
         if (args is not AddonReceiveEventArgs click || (AtkEventType)click.AtkEventType != AtkEventType.ButtonClick ||
             click.AtkEvent == 0 || args.PreventOriginalRequested) return;
-        bool cosmic = args.AddonNameSpan.SequenceEqual("WKSRecipeNotebook"u8);
-        if (starts[cosmic ? 1 : 0] is not { } saved) return;
+        int i = LogIndex(args);
+        bool cosmic = i == 1;
+        if (starts[i] is not { } saved) return;
         var addon = (AtkUnitBase*)args.Addon.Address;
         if (addon == null || !addon->IsReady) return;
-        var button = SynthesizeButton(addon, cosmic);
+        var button = StartButton(addon, i);
         if (button == null || button->OwnerNode == null || (nint)button->ButtonTextNode != saved.TextNode) return;
         if (!HasStartEvent(addon, button, (AtkEvent*)click.AtkEvent)) return;
 
@@ -118,6 +126,12 @@ public sealed unsafe partial class Plugin
             addon->NumBlockingAddons > 0 || context.Selection is not { } recipe || recipe.Id != saved.Recipe ||
             recipe.Cosmic != cosmic || ReadSelection() != recipe) return;
         nextCollapsed = false;
+        if (i == 2)
+        {
+            if (ReadTrialSettings(addon) is { } trial)
+                BeginPreparation(recipe, Environment.TickCount64, trial: trial);
+            return;
+        }
         BeginPreparation(recipe, Environment.TickCount64);
     }
 }

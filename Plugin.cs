@@ -195,6 +195,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         int durability = recipe.RecipeLevelTable.Value.Durability * recipe.DurabilityFactor / 100;
         if (goal <= 0 || durability <= 0 || table.ProgressDivider == 0 || table.QualityDivider == 0) return null;
         requiredQuality = (int)recipe.RequiredQuality;
+        bool isTrial = v[1].Type == FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.Bool && v[1].Byte == 1;
+        if (preparation is { } batch && !batch.MatchesMode(isTrial)) StopCrafting();
         if (goal <= v[5].Int || v[7].Int <= 0)
         {
             FinishComparison(v[5].Int, v[9].Int);
@@ -214,8 +216,6 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         var inv = InventoryManager.Instance();
         var r = Stats(recipe, table, level, job, ps, inv, (int)player.MaxCp, goal, target, durability);
         if (r.BaseP <= 0 || r.BaseQ <= 0) return null;
-        if (preparation != null && v[1].Type == FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.Bool && v[1].Byte == 1)
-            StopCrafting();
         var s = new State(step, v[5].Int, v[9].Int, v[7].Int, (int)player.CurrentCp, (Condition)v[12].Int);
         seconds = 0;
         foreach (var b in player.StatusList)
@@ -249,7 +249,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         s.DutyUsed = miracles.Used > 0 || steady.Used > 0;
         s.Special = Availability(job, level, inv, am, s);
         live ??= book.Find((int)id, recipe.ItemResult.Value.Name.ToString(), table.ConditionsFlag, recipe.IsExpert, level >= 63);
-        activity.Observe((int)id, step, v[1].Type == FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.Bool && v[1].Byte == 1, auto.Continuous, Environment.TickCount64, s.Special.Stock, miracles.Used, steady.Used);
+        activity.Observe((int)id, step, isTrial, auto.Continuous, Environment.TickCount64, s.Special.Stock, miracles.Used, steady.Used);
         TrackComparison(id, r with { Target = quality }, s, requiredQuality);
         return (r, s);
     }

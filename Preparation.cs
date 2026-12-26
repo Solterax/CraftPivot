@@ -12,8 +12,13 @@ internal readonly record struct Supply(uint ActionId, string Name, int Status, i
 
 internal enum PrepAction { Wait, Food, Medicine, Start, Stop }
 
-internal sealed class Preparation(Preview recipe, ulong character, Supply? food, Supply? medicine, bool useAuto, long now, int count)
+internal readonly record struct TrialSettings(int Quality, bool AlwaysNormal);
+
+internal sealed class Preparation(Preview recipe, ulong character, Supply? food, Supply? medicine, bool useAuto, long now, int count, TrialSettings? trial = null)
 {
+    internal readonly TrialSettings? Trial = trial;
+    internal bool RequestedTrialDialog, TrialDialogSeen, RefreshTrial;
+    internal bool MatchesMode(bool isTrial) => isTrial == Trial.HasValue;
     internal readonly Preview Recipe = recipe;
     internal readonly ulong Character = character;
     internal readonly Supply? Food = food, Medicine = medicine;
@@ -56,6 +61,7 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
         Live = false;
         Done++;
         if (Done == Total) return false;
+        RequestedTrialDialog = TrialDialogSeen = false;
         Returning = true;
         ResumeAt = time + 1500;
         deadline = time + 30000;

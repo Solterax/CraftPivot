@@ -35,9 +35,11 @@ Craft Pivot follows the normal or Cosmic crafting log. It opens on the right whe
 3. Enable **Start Auto with each craft** for automatic execution, or leave it off for manual play. This preference persists.
 4. Click **Start Crafting** in the game log. Craft Pivot checks your buffs before synthesis and begins solving on step one.
 
-**Synthesize button.** Craft Pivot replaces the standard Synthesize button while its controls are active in either crafting log. Quick Synthesis and Trial Synthesis stay unchanged. When the game disables Synthesize or the button cannot be identified, use **Start Crafting** on the overlay. Clear **Replace Synthesize with Start Crafting** in settings to keep the two buttons separate.
+**Synthesize button.** Craft Pivot replaces the standard Synthesize button while its controls are active in either crafting log. Quick Synthesis stays unchanged. When the game disables Synthesize or the button cannot be identified, use **Start Crafting** on the overlay. Clear **Replace Synthesize with Start Crafting** in settings to keep the two buttons separate.
 
-**Consumables.** Craft Pivot remembers your selections and item quality across restarts. It checks stock, waits for both effects and checks them again before each repeat. An active HQ effect satisfies an NQ selection. Other buffs may be replaced. The plugin may close and reopen the log to leave crafting stance.
+**Trial Synthesis.** Choose starting quality and the normal-condition option in the trial dialog. **Start Crafting** runs a trial using those settings, including repeats. Trial starts use the same Auto and supply preferences. Enabled food and medicine spend real items even during trials. No recipe ingredients are needed.
+
+**Consumables.** Green means the selected effect is active. Red means it is inactive. Hover to check inventory. Craft Pivot remembers your selections and item quality across restarts. It checks stock, waits for both effects and checks them again before each repeat. An active HQ effect satisfies an NQ selection. Other buffs may be replaced. The plugin may close and reopen the log to leave crafting stance.
 
 **Repeats.** Only confirmed successes advance the batch. A changed recipe or HQ material mix, missing items, a failed or unconfirmed synthesis or a timeout stops the batch.
 

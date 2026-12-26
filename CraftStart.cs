@@ -98,7 +98,12 @@ public sealed unsafe partial class Plugin
         string text = selected?.Name ?? "Select " + label.ToLowerInvariant();
         ImGui.SetNextItemWidth(Unit * 19);
         bool edit = false;
-        if (ImGui.BeginCombo(label, text))
+        bool active = selected != null && Active(selected);
+        ImGui.PushStyleColor(ImGuiCol.Text, selected == null ? Muted : active ? Good : Bad);
+        bool open;
+        try { open = ImGui.BeginCombo(label, text); }
+        finally { ImGui.PopStyleColor(); }
+        if (open)
         {
             bool any = false;
             foreach (var (item, count) in inBag)
@@ -111,12 +116,11 @@ public sealed unsafe partial class Plugin
             if (!any) ImGui.TextDisabled("No crafting items in your bags.");
             ImGui.EndCombo();
         }
-        else if (ImGui.IsItemHovered()) ImGui.SetTooltip(text);
-        if (selected is { } s && !edit)
+        else if (ImGui.IsItemHovered() && selected is { } s)
         {
             int count = inBag.FirstOrDefault(x => x.Item.ActionId == s.ActionId).Count;
-            if (Active(s)) ImGui.TextColored(Good, $"{label} active");
-            else if (count == 0) ImGui.TextColored(Bad, $"{label} out of stock");
+            string stock = count == 0 ? "Out of stock" : $"{count} in inventory";
+            ImGui.SetTooltip($"{text}\n{(active ? "Active" : "Inactive")} · {stock}");
         }
         return edit;
     }
@@ -153,8 +157,9 @@ public sealed unsafe partial class Plugin
         prepError = message;
     }
 
-    private void BeginPreparation(Preview recipe, long now, int? count = null)
+    private void BeginPreparation(Preview recipe, long now, int? count = null, TrialSettings? trial = null)
     {
+        if (trial == null && TrialDialog() != null) return;
         prepRecipe = recipe.Id;
         prepError = null;
         if (objects.LocalPlayer is not { } player) return;
@@ -171,7 +176,7 @@ public sealed unsafe partial class Plugin
             prepError = "Select both food and medicine first.";
             return;
         }
-        preparation = new(recipe, player.GameObjectId, food, medicine, config.AutoOnStart, now, count ?? craftCount);
+        preparation = new(recipe, player.GameObjectId, food, medicine, config.AutoOnStart, now, count ?? craftCount, trial);
     }
 
     private void TickPreparation(long now, State? liveState)
@@ -230,6 +235,12 @@ public sealed unsafe partial class Plugin
         { CancelPreparation("Recipe changed. Start cancelled."); return; }
         if (!data.GetExcelSheet<Recipe>().TryGetRow(selected.Id, out var recipe) || recipe.CraftType.RowId + 8 != player.ClassJob.RowId)
         { CancelPreparation("Equip the crafting job for this recipe."); return; }
+        if (p.Trial != null)
+        {
+            TickTrial(p, now, fed, medicated);
+            return;
+        }
+        if (TrialDialog() != null) { CancelPreparation("Trial settings opened. Start cancelled."); return; }
         var addon = (AtkUnitBase*)gui.GetAddonByName(selected.Cosmic ? "WKSRecipeNotebook" : "RecipeNote").Address;
         if (addon == null || !addon->IsVisible || !addon->IsReady || addon->NumBlockingAddons > 0) return;
         var button = SynthesizeButton(addon, selected.Cosmic);
@@ -279,6 +290,11 @@ public sealed unsafe partial class Plugin
             addon->FireCallback(1, &callback, true);
             return;
         }
+        UseSupply(p, now, next, addon, am);
+    }
+
+    private void UseSupply(Preparation p, long now, PrepAction next, AtkUnitBase* addon, ActionManager* am)
+    {
         var supply = (next == PrepAction.Food ? p.Food : p.Medicine)!.Value;
         if (am->GetActionStatus(ActionType.Item, supply.ActionId) != 0)
         {
@@ -290,7 +306,7 @@ public sealed unsafe partial class Plugin
             }
             return;
         }
-        if (config.AutoRaphael && requested == selected.Id)
+        if (config.AutoRaphael && requested == p.Recipe.Id)
         {
             generationCancel?.Cancel();
             macro = null;
