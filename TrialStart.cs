@@ -77,6 +77,7 @@ public sealed unsafe partial class Plugin
         if (inv == null || am == null || am->AnimationLock > 0 || am->ActionQueued || am->CastActionId != 0 ||
             conditions[ConditionFlag.ExecutingCraftingAction] || conditions[ConditionFlag.BetweenAreas]) return;
         bool Stock(Supply? item) => item is not { } i || inv->GetInventoryItemCount(i.Id, i.HighQuality) > 0;
+        if (!GearReady(p, now, (AtkUnitBase*)gui.GetAddonByName("RecipeNote").Address, dialog)) return;
         var next = p.Next(now, fed, medicated, Stock(p.Food), Stock(p.Medicine));
         if (next == PrepAction.Stop) { CancelPreparation(p.Message); return; }
         if (next == PrepAction.Wait) return;

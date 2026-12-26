@@ -48,6 +48,29 @@ for (var i = 0; i < 2; i++)
 }
 Console.WriteLine("All nine IPC calls passed two load/unload cycles.");
 
+var walking = true;
+var routes = 0;
+var destination = new System.Numerics.Vector3(10, 1, 5);
+Field("pi").SetValue(plugin, Gate.Make(typeof(IDalamudPluginInterface), (method, args) =>
+{
+    string key = (string)args![0]!;
+    return Gate.Make(method.ReturnType, (call, values) =>
+    {
+        if (key == "MappingTheRealm.IsPathing") return walking;
+        Check(key == "MappingTheRealm.PathTo" && (uint)values![0]! == 123 && destination.Equals(values[1]));
+        var options = JsonSerializer.SerializeToElement(values![2]);
+        foreach (var name in new[] { "UseMount", "UseFlight", "UseAetherytes", "UseAethernet", "UseWarps", "UseChocoboPorter" })
+            Check(!options.GetProperty(name).GetBoolean());
+        routes++;
+        return Task.CompletedTask;
+    });
+}));
+var walk = typeof(Plugin).GetMethod("WalkToMender", flags)!;
+Check(walk.Invoke(plugin, [123u, destination]) == null && routes == 0);
+walking = false;
+Check(walk.Invoke(plugin, [123u, destination]) is Task { IsCompletedSuccessfully: true } && routes == 1);
+Console.WriteLine("Mender IPC request and busy route guard passed.");
+
 var listeners = new HashSet<(object, string, Delegate)>();
 Field("starts").SetValue(plugin, Array.CreateInstance(Field("starts").FieldType.GetElementType()!, 3));
 Field("lifecycle").SetValue(plugin, Gate.Make(typeof(IAddonLifecycle), (method, args) =>

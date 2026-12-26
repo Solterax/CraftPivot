@@ -41,6 +41,14 @@ Craft Pivot follows the normal or Cosmic crafting log. It opens on the right whe
 
 **Trial Synthesis.** Clicking the crafting log’s Trial Synthesis button switches to the required saved gearset before opening settings. This first click does not use items or begin a craft. Choose starting quality and the normal-condition option in the trial dialog. **Start Crafting** runs a trial using those settings, including repeats. Trial starts use the same Auto and supply preferences. Enabled food and medicine spend real items even during trials. After both buffs are active, Craft Pivot reopens the dialog and submits your saved trial settings automatically. No recipe ingredients are needed.
 
+**Gear checks.** Open the gear beside **Simulate** and look under **Before each craft**. Craft Pivot checks equipped gear after switching jobs and before using consumables on every start and repeat, including trials. Broken gear always blocks synthesis until repaired. Gear automation is off by default.
+
+- **Repair gear** runs Repair All on equipped gear if any piece falls below **Minimum condition** (30% by default). Self-repair requires suitable dark matter and crafting job levels.
+- **Use nearby NPC mender** spends gil for repairs. Craft Pivot looks for the nearest targetable mender within 60 yalms. If walking is needed, enable Mapping The Realm and vnavmesh. You stay at the mender after repair.
+- **Extract materia** processes equipped pieces at 100% spiritbond. Unlock Materia Extraction and keep inventory space free.
+
+Craft Pivot verifies condition and spiritbond changes before resuming the recipe. A failed check stops the batch and prints the reason in chat. Session and All time statistics include confirmed extractions and repair operations.
+
 **Consumables.** Green means the selected effect is active. Red means it is inactive. Hover to check inventory. Craft Pivot remembers your selections and item quality across restarts. If **Use food and medicine** is enabled at batch start, Craft Pivot checks the selected buffs before each repeat. It reapplies only missing effects and waits for all selected buffs to be active before starting the next item. Missing stock stops the batch. An active HQ effect satisfies an NQ selection. Other buffs may be replaced. The plugin may close and reopen the log to leave crafting stance.
 
 **Repeats.** Only confirmed successes advance the batch. A changed recipe or HQ material mix, missing items, a failed or unconfirmed synthesis or a timeout stops the batch.

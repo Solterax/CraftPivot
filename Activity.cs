@@ -4,14 +4,14 @@ namespace CraftPivot;
 
 internal readonly record struct Totals(long Done = 0, long Failed = 0, long Unknown = 0, long Capped = 0, long Rated = 0,
     long AutoMs = 0, long ManualMs = 0, long Steps = 0, long Miracles = 0, long Steady = 0, long Items = 0, long Trials = 0,
-    long Plans = 0, long SolveUs = 0, long Bytes = 0, long QualityPoints = 0, long Meals = 0, long Medicines = 0)
+    long Plans = 0, long SolveUs = 0, long Bytes = 0, long QualityPoints = 0, long Meals = 0, long Medicines = 0, long Extracted = 0, long Repairs = 0)
 {
     internal Totals Add(Totals b, int sign = 1) => new(
         Done + sign * b.Done, Failed + sign * b.Failed, Unknown + sign * b.Unknown, Capped + sign * b.Capped, Rated + sign * b.Rated,
         AutoMs + sign * b.AutoMs, ManualMs + sign * b.ManualMs, Steps + sign * b.Steps, Miracles + sign * b.Miracles,
         Steady + sign * b.Steady, Items + sign * b.Items, Trials + sign * b.Trials, Plans + sign * b.Plans,
         SolveUs + sign * b.SolveUs, Bytes + sign * b.Bytes, QualityPoints + sign * b.QualityPoints,
-        Meals + sign * b.Meals, Medicines + sign * b.Medicines);
+        Meals + sign * b.Meals, Medicines + sign * b.Medicines, Extracted + sign * b.Extracted, Repairs + sign * b.Repairs);
 }
 
 internal sealed class Activity : IDisposable
@@ -43,6 +43,13 @@ internal sealed class Activity : IDisposable
         if (recipe == 0 || change == default) return;
         Merge(session, recipe, change); Merge(dirty, recipe, change);
     }
+    internal void Maintained(int id, bool extraction)
+    {
+        Totals change = extraction ? new(Extracted: 1) : new(Repairs: 1);
+        Merge(session, id, change);
+        Merge(dirty, id, change);
+    }
+
     internal void Consumed(int id, bool food)
     {
         Totals change = food ? new(Meals: 1) : new(Medicines: 1);

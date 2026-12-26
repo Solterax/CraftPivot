@@ -129,7 +129,7 @@ public sealed partial class Plugin
             Statistics();
             // Follow the active game window even between recipe and solver polls.
             var anchor = ReadAnchorBounds();
-            if (settings || context.Show(anchor.HasValue, config.AutoShow, auto.Running || preparation != null))
+            if (settings || maintenance != null || context.Show(anchor.HasValue, config.AutoShow, auto.Running || preparation != null))
                 DrawOverlay(now, anchor);
             else wasExpanded = false;
             if (draft != null) DrawAppearance(draft);
@@ -212,8 +212,12 @@ public sealed partial class Plugin
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip("Use the suggested actions for this craft only.");
             }
             else action = false;
-            if (action) ImGui.SameLine();
-            if (ToolIcon(true)) settings = !settings;
+            bool showPreparation = !live && (context.Selection != null || preparation != null);
+            if (!showPreparation)
+            {
+                if (action) ImGui.SameLine();
+                if (ToolIcon(true)) settings = !settings;
+            }
             if (auto.Continuous)
             {
                 var status = "Auto active";
@@ -229,7 +233,7 @@ public sealed partial class Plugin
                 ImGui.SameLine();
                 if (Button("Stop batch", true)) StopCrafting();
             }
-            if (!live && (context.Selection != null || preparation != null)) PreparationControls(now);
+            if (showPreparation) PreparationControls(now);
             if (!settings) DetailsHeader();
             if (!settings && !detailsOpen) return;
             if (live && !expanded) return; // Allocate the expanded area on the next frame.
@@ -293,6 +297,23 @@ public sealed partial class Plugin
         edit |= ImGui.Checkbox("End craft if stalled", ref config.EndCraftIfStalled);
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("If the solver has no plan, finish progress when possible.\nBelow the required quality, the craft fails and the batch stops.");
+        Divider();
+        ImGui.TextColored(Gold, "Before each craft");
+        ImGui.BeginDisabled(preparation != null);
+        edit |= ImGui.Checkbox("Extract materia", ref config.ExtractMateria);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Extract from equipped gear at 100% spiritbond before using food and medicine.");
+        edit |= ImGui.Checkbox("Repair gear", ref config.RepairGear);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Repair equipped gear below the minimum. Broken gear always blocks crafting.");
+        if (config.RepairGear)
+        {
+            ImGui.SetNextItemWidth(Unit * 10);
+            edit |= ImGui.SliderInt("Minimum condition", ref config.RepairBelow, 1, 100, "%d%%", ImGuiSliderFlags.AlwaysClamp);
+            edit |= ImGui.Checkbox("Use nearby NPC mender", ref config.RepairAtMender);
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Walk to a visible mender within 60 yalms using Mapping The Realm. Stay there after repairs.");
+            ImGui.TextColored(Colours[Tone.Streak], config.RepairAtMender ? "Repair All spends gil." : "Self-repair uses dark matter.");
+        }
+        ImGui.EndDisabled();
+        Divider();
         edit |= ImGui.Checkbox("Learn from observed conditions", ref config.Learn);
         edit |= ImGui.Checkbox("Expanded expert search (experimental)", ref config.ExperimentalExpertSearch);
         if (ImGui.IsItemHovered())

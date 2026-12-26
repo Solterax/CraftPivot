@@ -8,6 +8,9 @@ static class ActivityChecks
         {
             using (var a = new Activity(dir.FullName))
             {
+                a.Maintained(10, true);
+                a.Maintained(10, false);
+                check(a.Get(false, 10) is { Extracted: 1, Repairs: 1 }, "gear counts per recipe");
                 a.Consumed(10, true);
                 a.Consumed(10, false);
                 check(a.Get(false, 10) is { Meals: 1, Medicines: 1 }, "confirmed consumables by recipe");
@@ -45,6 +48,7 @@ static class ActivityChecks
             using (var b = new Activity(dir.FullName))
             {
                 check(a.Get(true).Done == 25 && a.Get(false).Done == 0, "restart totals");
+                check(a.Get(true, 10) is { Extracted: 1, Repairs: 1 }, "gear counts persisted");
                 check(a.Get(true, 10) is { Meals: 1, Medicines: 1 }, "persistent consumables by recipe");
                 a.Observe(10, 1, false, false, 0, 5, 0, 0);
                 a.Finish(10, false, 0, 100);

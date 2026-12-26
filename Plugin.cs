@@ -17,6 +17,8 @@ public class Config : IPluginConfiguration
 {
     public int Version { get; set; } = 1;
     public bool UseSupplies, AutoOnStart;
+    public bool ExtractMateria, RepairGear, RepairAtMender;
+    public int RepairBelow = 30;
     public uint Food, Medicine;
     public bool AutoRaphael;
     public bool NeverShowRaphaelResult;
@@ -44,6 +46,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     private readonly ICommandManager commands;
     private readonly IGameGui gui;
     private readonly ICondition conditions;
+    private readonly IClientState clientState;
+    private readonly IChatGui chat;
     private bool transitioning;
     private readonly IObjectTable objects;
     private readonly IDataManager data;
@@ -73,8 +77,9 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     private static readonly uint[] Quests = [67979, 68153, 68132, 68137, 68147, 67969, 67974, 68142];
 
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, IGameGui gui, IObjectTable objects,
-        IDataManager data, IPluginLog log, ICondition conditions, IFramework framework, IAddonLifecycle lifecycle)
+        IDataManager data, IPluginLog log, ICondition conditions, IFramework framework, IAddonLifecycle lifecycle, IClientState clientState, IChatGui chat)
     {
+        this.clientState = clientState; this.chat = chat;
         this.conditions = conditions; this.pi = pi; this.commands = commands; this.gui = gui; this.objects = objects; this.data = data; this.log = log;
         config = pi.GetPluginConfig() as Config ?? new();
         book = new(config.History);
@@ -92,6 +97,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     private void Open() { settings = true; context.Dismissed = false; nextCollapsed = false; }
     public void Dispose()
     {
+        StopMaintenance();
         RemoveSynthesisButtons();
         UnregisterIpc();
         pi.UiBuilder.Draw -= Draw;
@@ -361,7 +367,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
             {
                 mission = default;
                 Stop();
-                CancelPreparation("Craft data unavailable.");
+                if (maintenance != null) GearFailure("Could not read the gear maintenance window.");
+                else CancelPreparation("Craft data unavailable.");
                 auto.Stop("Auto stopped. Craft data unavailable.");
                 nextRead = now + 3000;
                 log.Error(e, "Reading synthesis");

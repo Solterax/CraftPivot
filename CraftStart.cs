@@ -129,12 +129,19 @@ public sealed unsafe partial class Plugin
     private void PreparationControls(long now)
     {
         ImGui.BeginDisabled(preparation != null);
-        ImGui.SetNextItemWidth(Unit * 10);
+        float spacing = ImGui.GetStyle().ItemSpacing.X;
+        float group = ImGui.CalcTextSize("Simulate").X + ImGui.GetStyle().FramePadding.X * 2 + spacing + ImGui.GetFrameHeight();
+        float available = Width - group - spacing - ImGui.CalcTextSize("Craft X times").X - ImGui.GetStyle().ItemInnerSpacing.X;
+        ImGui.SetNextItemWidth(Math.Clamp(available, Unit * 6, Unit * 10));
         if (ImGui.InputInt("Craft X times", ref craftCount)) craftCount = Math.Clamp(craftCount, 1, 999);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Number of syntheses. Repeats only after a confirmed finish.");
-        Right(ImGui.CalcTextSize("Simulate").X + ImGui.GetStyle().FramePadding.X * 2);
+        Right(group);
         if (Button("Simulate")) OpenStats(5);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Test this recipe without crafting or spending items.");
+        ImGui.EndDisabled();
+        ImGui.SameLine();
+        if (ToolIcon(true)) settings = !settings;
+        ImGui.BeginDisabled(preparation != null);
         bool edit = ImGui.Checkbox("Use food and medicine", ref config.UseSupplies);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Start Crafting uses missing buffs only. Different active buffs may be replaced.");
         if (config.UseSupplies)
@@ -154,6 +161,7 @@ public sealed unsafe partial class Plugin
     private void CancelPreparation(string? message = null)
     {
         if (preparation is { PreviewOnly: false }) craftCount = 1;
+        StopMaintenance();
         preparation = null;
         prepError = message;
     }
@@ -178,7 +186,8 @@ public sealed unsafe partial class Plugin
             prepError = "Select both food and medicine first.";
             return;
         }
-        var start = new Preparation(recipe, player.GameObjectId, food, medicine, config.AutoOnStart, now, count ?? craftCount, trial);
+        var start = new Preparation(recipe, player.GameObjectId, food, medicine, config.AutoOnStart, now, count ?? craftCount, trial)
+        { Gear = new(config.ExtractMateria, config.RepairGear, config.RepairAtMender, config.RepairBelow) };
         uint job = row.CraftType.RowId + 8;
         if (player.ClassJob.RowId != job)
         {
@@ -292,6 +301,11 @@ public sealed unsafe partial class Plugin
     private void TickPreparation(long now, State? liveState)
     {
         if (preparation is not { } p) return;
+        if (maintenance != null)
+        {
+            TickMaintenance(p, now);
+            return;
+        }
         if (objects.LocalPlayer is not { } player || player.GameObjectId != p.Character || !p.Live && p.Expired(now))
         { CancelPreparation(p.Switch is { } pending ? $"Could not confirm {pending.Name}. Check your gearset and job restrictions."
             : p.RequestedTrialDialog && !p.TrialDialogSeen ? "Trial settings did not open. Check the recipe and job."
@@ -377,6 +391,7 @@ public sealed unsafe partial class Plugin
         if (inv == null || am == null || am->AnimationLock > 0 || am->ActionQueued || am->CastActionId != 0
             || conditions[ConditionFlag.ExecutingCraftingAction] || conditions[ConditionFlag.BetweenAreas]) return;
         bool Stock(Supply? item) => item is not { } i || inv->GetInventoryItemCount(i.Id, i.HighQuality) > 0;
+        if (!GearReady(p, now, addon)) return;
         var next = p.Next(now, fed, medicated, Stock(p.Food), Stock(p.Medicine));
         if (next == PrepAction.Stop) { CancelPreparation(p.Message); return; }
         if (next == PrepAction.Wait) return;

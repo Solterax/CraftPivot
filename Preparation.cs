@@ -10,6 +10,32 @@ internal readonly record struct Supply(uint ActionId, string Name, int Status, i
         (param == HqEffect + 10000 || !HighQuality && param == Effect);
 }
 
+internal enum GearAction { Ready, Stop, SelfRepair, Mender, Extract }
+internal readonly record struct GearPolicy(bool Extract, bool Repair, bool Npc, int Minimum)
+{
+    internal const float MenderRange = 60;
+    internal static bool Nearby(float distance) => distance >= 0 && distance <= MenderRange;
+
+    internal static string? MissingMatter(List<(uint Resource, string Name)> repairs, (uint RowId, int Count)[] stock)
+    {
+        foreach (var piece in repairs.OrderByDescending(r => r.Resource))
+        {
+            int index = Array.FindIndex(stock, r => r.RowId >= piece.Resource && r.Count > 0);
+            if (index < 0) return piece.Name;
+            stock[index].Count--;
+        }
+        return null;
+    }
+
+    internal GearAction Check(int condition, bool bonded)
+    {
+        if (Repair && condition < 300 * Math.Clamp(Minimum, 1, 100))
+            return Npc ? GearAction.Mender : GearAction.SelfRepair;
+        if (condition <= 0) return GearAction.Stop;
+        return Extract && bonded ? GearAction.Extract : GearAction.Ready;
+    }
+}
+
 internal enum PrepAction { Wait, Food, Medicine, Start, Stop }
 
 internal readonly record struct TrialSettings(int Quality, bool AlwaysNormal);
@@ -34,6 +60,12 @@ internal sealed class JobChange(uint target, string name, int gearset)
 
 internal sealed class Preparation(Preview recipe, ulong character, Supply? food, Supply? medicine, bool useAuto, long now, int count, TrialSettings? trial = null)
 {
+    internal GearPolicy Gear { get; init; }
+    internal void Maintaining(long time, string message)
+    {
+        deadline = time + 30000;
+        Message = message;
+    }
     internal JobChange? Switch { get; private set; }
     internal void ChangeJob(JobChange change)
     {

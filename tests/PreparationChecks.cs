@@ -4,6 +4,23 @@ static class PreparationChecks
 {
     internal static void Run(Action<bool, string> check)
     {
+        var disabled = default(GearPolicy);
+        var self = new GearPolicy(true, true, false, 30);
+        var npc = self with { Npc = true };
+        check(disabled.Check(0, true) == GearAction.Stop && disabled.Check(1, true) == GearAction.Ready,
+            "broken gear blocks even without automation");
+        check(self.Check(8999, true) == GearAction.SelfRepair && self.Check(0, false) == GearAction.SelfRepair,
+            "repair before extraction including broken gear");
+        check(self.Check(9000, false) == GearAction.Ready && self.Check(9000, true) == GearAction.Extract,
+            "exact threshold is acceptable, full spiritbond triggers extraction");
+        check(npc.Check(8999, false) == GearAction.Mender && npc.Check(0, true) == GearAction.Mender,
+            "NPC route only when selected");
+        check((self with { Minimum = 100 }).Check(30000, false) == GearAction.Ready &&
+            (self with { Minimum = 0 }).Check(0, false) == GearAction.SelfRepair, "clamp saved minimum");
+        check(GearPolicy.MissingMatter([(7, "hat"), (8, "tool")], [(8, 1)]) == "hat" &&
+            GearPolicy.MissingMatter([(7, "hat"), (8, "tool")], [(8, 2)]) == null &&
+            GearPolicy.MissingMatter([(8, "tool")], [(7, 10)]) == "tool", "reserve dark matter by grade");
+        check(GearPolicy.Nearby(60) && !GearPolicy.Nearby(61) && !GearPolicy.Nearby(float.NaN), "reject distant or missing menders");
         Supply food = new(1046253, "All i Pebre HQ", 48, 694, 694);
         Supply medicine = new(1234, "Medicine NQ", 49, 100, 101);
         Preview recipe = new(37842, "Codex", 10040, 21200, 70, false);
@@ -14,6 +31,17 @@ static class PreparationChecks
         check(JobChange.Eligible(14, 14, true, false) && !JobChange.Eligible(14, 13, true, false) &&
               !JobChange.Eligible(14, 14, false, false) && !JobChange.Eligible(14, 14, true, true) &&
               !JobChange.Eligible(16, 16, true, false), "only valid matching crafting gearsets with a tool");
+        var maintaining = new Preparation(recipe, 1, food, medicine, true, 0, 3) { Gear = npc };
+        maintaining.LeaveStance(100);
+        maintaining.Maintaining(200, "Repairing");
+        check(maintaining.Next(300, true, true, true, true) == Wait, "maintenance blocks start");
+        maintaining.Reopened(4000);
+        check(maintaining.Next(5000, false, true, true, true) == Food, "check supplies again after repair");
+        maintaining.Sent(Start, 6000);
+        maintaining.Enter();
+        maintaining.Complete(8000);
+        maintaining.Ready();
+        check(maintaining.Gear.Check(100, false) == GearAction.Mender && maintaining.Done == 1, "batch retains repair policy");
         var switching = new Preparation(recipe, 1, food, medicine, true, 0, 3);
         var job = new JobChange(14, "alchemist", 3);
         switching.ChangeJob(job);
