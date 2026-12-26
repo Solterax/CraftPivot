@@ -94,7 +94,7 @@ internal static class Simulation
             }
             else
             {
-                plan = ReliableRotation.Check(input.Rotation, recipe.Id, r, s, input.Flags, recipe.Expert, token);
+                plan = ReliableRotation.Choose(input.Rotation, recipe.Id, r, s, input.Flags, recipe.Expert, token);
                 if (plan == null && recipe.Expert)
                 {
                     bool hard = !resin && ExpertRisk.Eligible(r, s, input.Minimum);

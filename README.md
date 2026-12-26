@@ -162,6 +162,8 @@ Open **Raphael** or `/craftpivot raphael` to set starting quality before generat
 
 Each step checks the remaining rotation against the actual stats, CP, durability, condition and target. Auto, manual advice and **Use next step** use the Raphael actions only if every modeled branch finishes at or above the target. Otherwise Craft Pivot solves live.
 
+When quality reaches the recipe maximum, Craft Pivot skips redundant quality actions and looks for a verified progress finish. It can also use Delicate Synthesis when one action fills both bars. Advice, Auto and simulation share this decision. The cached macro and Raphael comparison keep the original sequence.
+
 No craft waits for generation. A late rotation can be used from the current step if the remainder passes the same check. Active Material Miracle, uncertain skills, unsupported condition sets or an inconclusive search keep the live solver in charge. Disable this option to compare without following the macro.
 
 Craft Pivot keeps up to 256 validated rotations in the local plugin configuration directory. It checks the recipe, stats, unlocks, starting quality and reliability preference before reuse. When automatic generation is enabled, changes to these inputs trigger a new lookup. **Regenerate macro** bypasses the cache.

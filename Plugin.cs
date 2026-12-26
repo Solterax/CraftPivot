@@ -328,7 +328,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                         long start = System.Diagnostics.Stopwatch.GetTimestamp();
                         long before = GC.GetAllocatedBytesForCurrentThread();
                         measure.Stage = "Checking Raphael rotation";
-                        var result = ReliableRotation.Check(rotation, activeRecipe, input.R, input.S, flags, expert, token);
+                        var result = ReliableRotation.Choose(rotation, activeRecipe, input.R, input.S, flags, expert, token);
                         if (result == null && expert)
                         {
                             measure.Stage = "Planning expert craft";

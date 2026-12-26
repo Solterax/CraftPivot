@@ -27,6 +27,42 @@ static class ReliableChecks
         check(ReliableRotation.Check(expert, 3, e, first, 131, true) == null, "early Malleable progress would lose quality");
         check(ReliableRotation.Check(macro with { Moves = [Rapid] }, 3, r, first with { Q = 500, Steady = 3 }, 15, false) == null, "no uncertain moves");
         check(ReliableRotation.Check(macro with { Moves = [Basic, Basic] }, 3, r, first with { Q = 500 }, 15, false)?.Moves.Length == 1, "stop on finish");
+        var capped = first with { Q = 500 };
+        Plan? Choose(RecipeStats stats, State state, Raphael rotation, bool hard = false) =>
+            ReliableRotation.Choose(rotation, 3, stats, state, hard ? 1459 : 15, hard);
+        check(Choose(r, capped, macro) is { Moves: [Basic], FromRaphael: false }, "skip quality opener at cap");
+        check(Choose(r, live with { Q = 500 }, macro) is { Moves: [Basic] }, "skip capped Byregot");
+        check(Choose(r, first with { Q = 74 }, macro) is { FromRaphael: true, Moves: [Reflect, ..] },
+            "keep useful guaranteed quality steps");
+        check(Choose(r, live with { Q = 499, Cp = 32 }, macro) is { Moves: [Delicate] },
+            "finish both bars together when possible");
+        check(Choose(r, first with { Q = 400, Cp = 20 }, macro) == null, "never trade away missing quality");
+        check(Choose(r with { Target = 300 }, live, macro) is { FromRaphael: true },
+            "lower user target is not the recipe cap");
+        check(Choose(r, capped with { MiracleActive = true }, macro) == null, "leave timed effects to live solver");
+        check(Choose(r, capped with { Cp = 0, D = 1 }, macro) is { Moves: [Basic] },
+            "finish at cap even when old macro is unaffordable");
+        check(Choose(r with { Goal = 400 }, capped with { Condition = Condition.Good, Step = 2 }, macro)
+            is { Moves: [Intensive] }, "take guaranteed Good progress shortcut");
+        var longer = r with { Goal = 720 };
+        var setup = macro with { Moves = [Innovation, Strides, Touch, Veneration, Groundwork, Groundwork] };
+        foreach (bool hard in new[] { false, true })
+        {
+            var progress = Choose(longer, capped with { Charges = 1 }, setup, hard);
+            check(progress is { Moves.Length: 2, End.Charges: 1, FromRaphael: false } &&
+                progress.End.P >= longer.Goal && progress.Moves.All(m => Solver.Skills[(int)m - 1].Progress > 0),
+                "replace quality setup with verified multi-step progress without duty charges");
+        }
+        check(macro.Replay(r, capped).Steps == 4 && macro.Moves[0] == Reflect,
+            "comparison still replays original macro");
+        var rates = ConditionBook.All.Select(_ => new double[] { 1 }).ToArray();
+        var input = new SimulationInput(macro.Input with { Initial = 500 }, 500, 0, 15,
+            [rates, rates, rates, rates, rates], macro, false, false, 0, 0, 0, 0, 0, 1, 21);
+        check(Simulation.Attempt(input, 21) is { Outcome: TrialOutcome.Success, Quality: 500, Steps: 1 },
+            "simulation uses the adaptive finish");
+        var midway = input with { Recipe = macro.Input with { Initial = 200 } };
+        check(Simulation.Attempt(midway, 21) is { Outcome: TrialOutcome.Success, Quality: 500, Steps: 2 },
+            "recheck after Reflect caps quality and skip Innovation and Byregot");
     }
 
     internal static void Cli()

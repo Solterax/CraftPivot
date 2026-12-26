@@ -180,7 +180,7 @@ static class ExpertBenchmark
         {
             if (specialist) s.Special = new(5 - heart - quick - observations, observations < 3, heart == 0 && !s.Heart, quick == 0 && s.Inn == 0, 3 - observations);
             var rates = odds[(int)s.Condition];
-            var plan = ReliableRotation.Check(Macro, Recipe, Stats, s, Flags, true);
+            var plan = ReliableRotation.Choose(Macro, Recipe, Stats, s, Flags, true);
             if (plan == null && expert)
             {
                 var reroll = rerolls[(int)s.Condition];
