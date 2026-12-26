@@ -37,7 +37,7 @@ public sealed unsafe partial class Plugin
         if (context.Selection is { } cached && cached.Id == entry->RecipeId && cached.Cosmic == cosmic) return cached;
         if (!data.GetExcelSheet<Recipe>().TryGetRow(entry->RecipeId, out var recipe)) return null;
         return new(entry->RecipeId, recipe.ItemResult.Value.Name.ToString(), entry->Difficulty,
-            (int)entry->Quality, entry->Durability, cosmic);
+            (int)entry->Quality, entry->Durability, cosmic, recipe.CraftType.RowId + 8);
     }
 
     private MissionActions? ReadMission()

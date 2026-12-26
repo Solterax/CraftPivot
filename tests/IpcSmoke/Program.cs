@@ -59,7 +59,7 @@ Field("lifecycle").SetValue(plugin, Gate.Make(typeof(IAddonLifecycle), (method, 
 for (int i = 0; i < 2; i++)
 {
     typeof(Plugin).GetMethod("RegisterSynthesisButtons", flags)!.Invoke(plugin, null);
-    Check(listeners.Count == 9 && listeners.Count(l => l.Item2 == "RecipeNote") == 3 &&
+    Check(listeners.Count == 10 && listeners.Count(l => l.Item2 == "RecipeNote") == 4 &&
         listeners.Count(l => l.Item2 == "WKSRecipeNotebook") == 3 && listeners.Count(l => l.Item2 == "RecipeNotePraticeSetting") == 3);
     typeof(Plugin).GetMethod("RemoveSynthesisButtons", flags)!.Invoke(plugin, null);
     Check(listeners.Count == 0);

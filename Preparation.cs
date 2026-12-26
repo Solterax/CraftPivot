@@ -51,7 +51,32 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
     }
 
     internal readonly TrialSettings? Trial = trial;
+    // A first click only opens settings. A confirmed trial may also use supplies and start.
+    internal uint TrialPreviewJob { get; init; }
+    internal bool PreviewOnly => TrialPreviewJob != 0;
     internal bool RequestedTrialDialog, TrialDialogSeen, RefreshTrial;
+    private long nextTrialRequest;
+    private int trialRequests;
+    internal bool MissingDialogMeansCancelled => !PreviewOnly && !RefreshTrial &&
+        (TrialDialogSeen || Done == 0 && !RequestedTrialDialog);
+    internal bool RequestTrial(long time)
+    {
+        if (Starting || Live || TrialDialogSeen || trialRequests >= 3 || time < nextTrialRequest) return false;
+        trialRequests++;
+        nextTrialRequest = time + 1800;
+        RequestedTrialDialog = true;
+        RefreshTrial = false;
+        Message = "Opening Trial Synthesis settings...";
+        return true;
+    }
+
+    internal void RefreshTrialAfterSupplies()
+    {
+        RefreshTrial = true;
+        RequestedTrialDialog = TrialDialogSeen = false;
+        trialRequests = 0;
+        nextTrialRequest = 0;
+    }
     internal bool MatchesMode(bool isTrial) => isTrial == Trial.HasValue;
     internal readonly Preview Recipe = recipe;
     internal readonly ulong Character = character;
@@ -96,6 +121,8 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
         Done++;
         if (Done == Total) return false;
         RequestedTrialDialog = TrialDialogSeen = false;
+        trialRequests = 0;
+        nextTrialRequest = 0;
         Returning = true;
         ResumeAt = time + 1500;
         deadline = time + 30000;
@@ -114,7 +141,7 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
     internal PrepAction Next(long time, bool fed, bool medicated, bool haveFood, bool haveMedicine)
     {
         if (Expired(time)) return Fail("Timed out. Check buffs and item cooldowns.");
-        if (Switch != null || Starting || Live || Returning || Reopening || Done >= Total || WaitForItem(time)) return PrepAction.Wait;
+        if (PreviewOnly || Switch != null || Starting || Live || Returning || Reopening || Done >= Total || WaitForItem(time)) return PrepAction.Wait;
         if (Food != null && !fed && !foodSent && !haveFood) return Fail("Selected food is out of stock.");
         if (Medicine != null && !medicated && !medicineSent && !haveMedicine) return Fail("Selected medicine is out of stock.");
         if (Food != null && !fed)

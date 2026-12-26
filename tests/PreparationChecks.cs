@@ -29,6 +29,29 @@ static class PreparationChecks
         check(switching.Next(2500, false, false, true, true) == Food && switching.Total == 3 && switching.UseAuto,
             "resume the same batch and supply settings");
         var p = new Preparation(recipe, 1, food, medicine, true, 0, 2);
+        var preview = new Preparation(recipe, 1, null, null, false, 0, 1) { TrialPreviewJob = 14 };
+        preview.ChangeJob(new(14, "alchemist", 3));
+        preview.JobReady(900, false);
+        check(preview.PreviewOnly && preview.RequestTrial(1000) && preview.Next(1100, true, true, true, true) == Wait,
+            "first trial click opens settings only after job change");
+        var resume = new Preparation(recipe, 1, food, medicine, true, 0, 2, new(1250, true));
+        resume.TrialDialogSeen = true;
+        resume.RefreshTrialAfterSupplies();
+        check(!resume.MissingDialogMeansCancelled && resume.Next(1, false, false, true, true) == Food, "trial closes intentionally for food");
+        resume.Sent(Food, 2);
+        resume.ConfirmItem(true, false, 100);
+        check(resume.Next(1000, true, false, true, true) == Medicine, "trial uses medicine after food");
+        resume.Sent(Medicine, 1001);
+        resume.ConfirmItem(true, true, 1100);
+        check(resume.Next(2000, true, true, true, true) == Start && resume.RequestTrial(2000) && !resume.MissingDialogMeansCancelled,
+            "wait for trial settings after both buffs instead of cancelling");
+        check(!resume.RequestTrial(2100) && resume.RequestTrial(3800) && resume.RequestTrial(5600) &&
+            !resume.RequestTrial(7400), "retry only opening settings with bounded delay");
+        resume.TrialDialogSeen = true;
+        check(resume.MissingDialogMeansCancelled && !resume.RequestTrial(9000), "closing a visible trial dialog cancels");
+        resume.Sent(Start, 9001);
+        check(resume.Next(9100, true, true, true, true) == Wait && resume.Trial == new TrialSettings(1250, true),
+            "submit saved settings once");
         var trial = new Preparation(recipe, 1, food, medicine, true, 0, 2, new(1250, true));
         check(p.MatchesMode(false) && !p.MatchesMode(true) && trial.MatchesMode(true) && !trial.MatchesMode(false),
             "real and trial starts must match the observed synthesis mode");

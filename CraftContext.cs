@@ -1,6 +1,6 @@
 namespace CraftPivot;
 
-internal readonly record struct Preview(uint Id, string Name, int Difficulty, int Quality, int Durability, bool Cosmic);
+internal readonly record struct Preview(uint Id, string Name, int Difficulty, int Quality, int Durability, bool Cosmic, uint Job = 0);
 
 internal readonly record struct AnchorBounds(float X, float Y, float Width)
 {

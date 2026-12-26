@@ -153,7 +153,7 @@ public sealed unsafe partial class Plugin
 
     private void CancelPreparation(string? message = null)
     {
-        if (preparation != null) craftCount = 1;
+        if (preparation is { PreviewOnly: false }) craftCount = 1;
         preparation = null;
         prepError = message;
     }
@@ -241,7 +241,7 @@ public sealed unsafe partial class Plugin
             { CancelPreparation("Trial cancelled."); return; }
             var addon = (AtkUnitBase*)gui.GetAddonByName(p.Recipe.Cosmic ? "WKSRecipeNotebook" : "RecipeNote").Address;
             if (addon == null || !addon->IsReady || !addon->IsVisible || addon->NumBlockingAddons > 0) return;
-            if (p.Trial == null) CheckMaterials(p, now, true, out _, out _);
+            if (!p.PreviewOnly && p.Trial == null) CheckMaterials(p, now, true, out _, out _);
             if (conditions[ConditionFlag.Crafting])
             {
                 p.LeaveStance(now);
@@ -294,6 +294,7 @@ public sealed unsafe partial class Plugin
         if (preparation is not { } p) return;
         if (objects.LocalPlayer is not { } player || player.GameObjectId != p.Character || !p.Live && p.Expired(now))
         { CancelPreparation(p.Switch is { } pending ? $"Could not confirm {pending.Name}. Check your gearset and job restrictions."
+            : p.RequestedTrialDialog && !p.TrialDialogSeen ? "Trial settings did not open. Check the recipe and job."
             : "Start timed out or character changed. Check buffs and item cooldowns."); return; }
         if (p.Switch is { } change)
         {
@@ -321,6 +322,15 @@ public sealed unsafe partial class Plugin
                 return;
             }
             p.Reopened();
+        }
+        if (p.PreviewOnly)
+        {
+            if (context.Live || player.ClassJob.RowId != p.TrialPreviewJob ||
+                context.Selection != p.Recipe || ReadSelection() != p.Recipe)
+            { CancelPreparation("Recipe or job changed. Trial cancelled."); return; }
+            if (TrialDialog() != null) { preparation = null; return; }
+            OpenNextTrial(p, now);
+            return;
         }
         if (p.Returning)
         {

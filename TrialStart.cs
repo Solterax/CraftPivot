@@ -61,7 +61,7 @@ public sealed unsafe partial class Plugin
         if (ReadSelection() != p.Recipe)
         { CancelPreparation("Trial recipe changed. Start cancelled."); return; }
         var dialog = TrialDialog();
-        if (dialog == null && (p.Done == 0 || p.TrialDialogSeen) && !p.RefreshTrial)
+        if (dialog == null && p.MissingDialogMeansCancelled)
         { CancelPreparation("Trial cancelled."); return; }
         if (dialog != null)
         {
@@ -85,8 +85,7 @@ public sealed unsafe partial class Plugin
             // Leave the modal before using items. The regular log may need to leave crafting stance.
             if (dialog != null)
             {
-                p.RefreshTrial = true;
-                p.TrialDialogSeen = p.RequestedTrialDialog = false;
+                p.RefreshTrialAfterSupplies();
                 dialog->Close(true);
                 return;
             }
@@ -97,7 +96,7 @@ public sealed unsafe partial class Plugin
         }
         if (dialog == null)
         {
-            if (!p.RequestedTrialDialog) OpenNextTrial(p);
+            OpenNextTrial(p, now);
             return;
         }
 
@@ -110,26 +109,14 @@ public sealed unsafe partial class Plugin
         dialog->FireCallback(3, values, true);
     }
 
-    private void OpenNextTrial(Preparation p)
+    private void OpenNextTrial(Preparation p, long now)
     {
         var log = (AddonRecipeNote*)gui.GetAddonByName("RecipeNote").Address;
         if (log == null || !log->IsVisible || !log->IsReady || log->NumBlockingAddons > 0) return;
         var button = log->TrialSynthesisButton;
-        if (button == null || !button->IsEnabled || button->OwnerNode == null || button == log->SynthesizeButton) return;
-        int remaining = 64;
-        for (var e = button->OwnerNode->AtkResNode.AtkEventManager.Event; e != null && remaining-- > 0; e = e->NextEvent)
-        {
-            if (e->State.EventType != AtkEventType.ButtonClick || e->Listener != (AtkEventListener*)log ||
-                (e->State.StateFlags & AtkEventStateFlags.IsGlobalEvent) != 0) continue;
-            var click = *e;
-            click.NextEvent = null;
-            click.State.ReturnFlags = 0;
-            click.State.StateFlags &= ~(AtkEventStateFlags.Handled | AtkEventStateFlags.HasReturnFlags);
-            AtkEventData data = default;
-            p.RefreshTrial = false;
-            p.RequestedTrialDialog = true;
-            click.Listener->ReceiveEvent(AtkEventType.ButtonClick, (int)click.Param, &click, &data);
-            return;
-        }
+        if (button == null || !button->IsEnabled || button == log->SynthesizeButton || !p.RequestTrial(now)) return;
+        // RecipeNote callback 10 opens trial settings. Never send the real synthesis callback here.
+        AtkValue open = new() { Type = AtkValueType.Int, Int = 10 };
+        log->FireCallback(1, &open, true);
     }
 }

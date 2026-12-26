@@ -3,6 +3,7 @@ using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
+using Lumina.Excel.Sheets;
 
 namespace CraftPivot;
 
@@ -25,6 +26,7 @@ public sealed unsafe partial class Plugin
 
     private void RegisterSynthesisButtons()
     {
+        lifecycle.RegisterListener(AddonEvent.PreRequestedUpdate, "RecipeNote", ResetTrialButton);
         foreach (var name in RecipeLogs)
         {
             lifecycle.RegisterListener(AddonEvent.PreReceiveEvent, name, OnSynthesisClick);
@@ -35,6 +37,8 @@ public sealed unsafe partial class Plugin
 
     private void RemoveSynthesisButtons()
     {
+        lifecycle.UnregisterListener(AddonEvent.PreRequestedUpdate, "RecipeNote", ResetTrialButton);
+        if (enabledTrial != 0) RestoreTrialButton((AddonRecipeNote*)gui.GetAddonByName("RecipeNote").Address);
         for (int i = 0; i < RecipeLogs.Length; i++)
         {
             var name = RecipeLogs[i];
@@ -68,8 +72,10 @@ public sealed unsafe partial class Plugin
         if (type == AddonEvent.PreFinalize || addon == null || !addon->IsReady)
         {
             starts[i] = null;
+            if (i == 0) enabledTrial = 0;
             return;
         }
+        if (i == 0) UpdateTrialButton((AddonRecipeNote*)addon);
         if (starts[i] == null && (context.Selection?.Cosmic != cosmic || !config.ReplaceSynthesize)) return;
         var button = StartButton(addon, i);
         if (!config.ReplaceSynthesize || context.Live || context.Dismissed || !(config.AutoShow || settings || preparation != null)
@@ -107,21 +113,97 @@ public sealed unsafe partial class Plugin
         return false;
     }
 
+    // The game can disable Trial Synthesis on the wrong job. Temporarily allow
+    // that click only to request the job change. Restore before the log refreshes.
+    private nint enabledTrial;
+
+    private void ResetTrialButton(AddonEvent type, AddonArgs args) =>
+        RestoreTrialButton((AddonRecipeNote*)args.Addon.Address);
+
+    private void RestoreTrialButton(AddonRecipeNote* log)
+    {
+        if (enabledTrial != 0 && log != null && log->IsReady && (nint)log->TrialSynthesisButton == enabledTrial)
+            log->TrialSynthesisButton->SetEnabledState(false);
+        enabledTrial = 0;
+    }
+
+    private void UpdateTrialButton(AddonRecipeNote* log)
+    {
+        var button = log->TrialSynthesisButton;
+        if (!config.ReplaceSynthesize || context.Dismissed || context.Live || preparation != null ||
+            auto.Running || transitioning || log->NumBlockingAddons > 0 ||
+            context.Selection is not { Cosmic: false, Job: >= 8 and <= 15 } recipe ||
+            objects.LocalPlayer is not { } player || player.ClassJob.RowId == recipe.Job ||
+            button == null || button == log->SynthesizeButton)
+        {
+            RestoreTrialButton(log);
+            return;
+        }
+        if (!button->IsEnabled && HasStartEvent((AtkUnitBase*)log, button, null))
+        {
+            enabledTrial = (nint)button;
+            button->SetEnabledState(true);
+        }
+    }
+
+    private bool HandleTrialClick(AddonRecipeNote* log, AddonReceiveEventArgs click)
+    {
+        var trial = log->TrialSynthesisButton;
+        if (trial == null || trial == log->SynthesizeButton || !HasStartEvent((AtkUnitBase*)log, trial, (AtkEvent*)click.AtkEvent))
+            return false;
+        if (enabledTrial != 0)
+        {
+            click.PreventOriginal();
+            RestoreTrialButton(log);
+        }
+        if (preparation != null)
+        {
+            if (!click.PreventOriginalRequested) click.PreventOriginal();
+            return true;
+        }
+        if (!config.ReplaceSynthesize || context.Dismissed || context.Live || auto.Running || transitioning ||
+            log->NumBlockingAddons > 0 || objects.LocalPlayer is not { } player ||
+            ReadSelection() is not { Cosmic: false, Job: >= 8 and <= 15 } recipe) return true;
+        uint target = recipe.Job;
+        if (player.ClassJob.RowId == target) return true;
+
+        if (!click.PreventOriginalRequested) click.PreventOriginal();
+        prepRecipe = recipe.Id;
+        prepError = null;
+        nextCollapsed = false;
+        string name = data.GetExcelSheet<ClassJob>().GetRow(target).Name.ToString();
+        int gearset = FindGearset(target);
+        if (gearset < 0)
+        {
+            prepError = $"Save a {name} gearset with its main tool available before starting.";
+            return true;
+        }
+        preparation = new(recipe, player.GameObjectId, null, null, false, Environment.TickCount64, 1)
+            { TrialPreviewJob = target };
+        preparation.ChangeJob(new(target, name, gearset));
+        return true;
+    }
+
     private void OnSynthesisClick(AddonEvent type, AddonArgs args)
     {
         if (args is not AddonReceiveEventArgs click || (AtkEventType)click.AtkEventType != AtkEventType.ButtonClick ||
             click.AtkEvent == 0 || args.PreventOriginalRequested) return;
         int i = LogIndex(args);
         bool cosmic = i == 1;
-        if (starts[i] is not { } saved) return;
         var addon = (AtkUnitBase*)args.Addon.Address;
         if (addon == null || !addon->IsReady) return;
+        if (i == 0 && HandleTrialClick((AddonRecipeNote*)addon, click)) return;
+        if (starts[i] is not { } saved) return;
         var button = StartButton(addon, i);
         if (button == null || button->OwnerNode == null || (nint)button->ButtonTextNode != saved.TextNode) return;
         if (!HasStartEvent(addon, button, (AtkEvent*)click.AtkEvent)) return;
 
         // Only intercept the user event. TickPreparation sends its final callback directly.
         args.PreventOriginal();
+        // A fast confirm can arrive before the next preparation poll sees the dialog.
+        if (i == 2 && preparation is { PreviewOnly: true, RequestedTrialDialog: true } preview &&
+            preview.Recipe.Id == saved.Recipe && objects.LocalPlayer?.ClassJob.RowId == preview.TrialPreviewJob)
+            preparation = null;
         if (!config.ReplaceSynthesize || context.Dismissed || preparation != null || auto.Running || context.Live || transitioning || !button->IsEnabled ||
             addon->NumBlockingAddons > 0 || context.Selection is not { } recipe || recipe.Id != saved.Recipe ||
             recipe.Cosmic != cosmic || ReadSelection() != recipe) return;
