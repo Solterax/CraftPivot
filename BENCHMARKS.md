@@ -5,6 +5,23 @@
 Run these commands from the repository root. Results depend on the specified stats, condition model and seeds.
 Live performance may differ.
 
+## Optional quality on difficult Cosmic expert crafts
+
+Craft Pivot v0.20.0 completed all 16,000 attempts across eight profiles. Maximum quality increased from 10,819 to 15,349 crafts compared with v0.19.1. Mean steps rose from 34.42 to 44.85 and mean delineations fell from 3.50 to 0.25.
+
+The comparison uses seeds 61,400,000 through 61,401,999 per recipe, standard search, zero starting quality, base condition estimates, fastest timing, 5,953 craftsmanship, 5,605 control, 791 CP, enhanced Good, Manipulation, up to five delineations and one available duty charge. The baseline uses the original level 100 benchmark. These are simulated results.
+
+| Recipe | v0.19.1 max quality | v0.20.0 max quality |
+| --- | ---: | ---: |
+| Oizys Scrap Wood | 40.15% | 77.20% |
+| Purified Planetary Resin | 48.75% | 99.20% |
+| Cosmotized Petrified Orb | 53.95% | 99.65% |
+| Planetary Jewel Resin | 55.25% | 95.20% |
+| Cosmotized Distilled Oil | 66.75% | 96.80% |
+| Enriching Hammock | 86.60% | 100.00% |
+| Compressed Oizys Timber | 94.35% | 99.50% |
+| Auxesian Biocoke | 95.15% | 99.90% |
+
 ## Crumbling Aqueduct Resin
 
 These results use default search, specialist actions and a 31,520 planning target. In-game non-HQ recipes can use the mandatory threshold of 31,500 as their target.

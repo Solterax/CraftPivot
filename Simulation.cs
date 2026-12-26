@@ -71,7 +71,7 @@ internal static class Simulation
         var actions = new Random(seed ^ 0x3769a234);
         var extra = new Random(seed ^ 0x7842af33);
         int waits = 0, heart = 0, quick = 0, observations = 0, remainingMs = 0;
-        var risk = new ExpertRisk(input.Minimum);
+        var risk = new ExpertRisk(recipe.Expert ? ExpertRisk.Objective(r, input.Minimum) : input.Minimum);
         Move[]? tail = null;
         Trial End(TrialOutcome outcome) => new(outcome, Math.Min(s.Q, recipe.Stats.Target), s.Step - 1,
             heart, quick, observations, input.Miracles - s.Miracles, input.Charges - s.Charges);

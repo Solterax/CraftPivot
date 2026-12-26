@@ -118,6 +118,10 @@ At level 98 and above, the demanding strategy applies when mandatory quality is 
 
 Precrafts with only reserved charges qualify for the short durability profile. Craft Pivot checks for a complete finish before spending more turns on setup. On Good, Excellent, Pliant, Robust or Sturdy it can replace the remaining rotation with a shorter one that still meets mandatory quality.
 
+For expert collectables with no mandatory quality, Craft Pivot uses the demanding planner at level 98 or higher when the selected quality target is at least 77 times base quality and progress is at least 23 times base progress. It checks both outcomes of risky actions for a way to finish. If quality falls short, it can still complete the craft.
+
+When Pliant is absent, the planner can save Material Miracle until CP falls below 550. Stellar Steady Hand can switch from guaranteed Rapid Synthesis to touches if another Rapid would finish early. Near the end, Craft Pivot checks whether spending Inner Quiet or a delineation improves the chance of hitting the cap. This can take more steps. Your action delay and precraft reservations still apply.
+
 Other recipes use the regular expert planner. The [Archaeological Extraction Resin preset](#archaeological-extraction-resin) keeps priority when applicable.
 
 ### How the planner handles risk

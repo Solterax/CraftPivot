@@ -83,7 +83,7 @@ public sealed unsafe partial class Plugin
         }
         else if (move == Move.FinalAppraisal || ExpertRisk.Risk(move) && x.S.Steady == 0)
         {
-            if (live?.Expert != true || !plan.Recheck || !new ExpertRisk(requiredQuality).Allowed(x.R, x.S, move))
+            if (live?.Expert != true || !plan.Recheck || !new ExpertRisk(ExpertRisk.Objective(x.R, requiredQuality)).Allowed(x.R, x.S, move))
             { auto.Stop("Expert action no longer safe. Recheck the craft."); return; }
         }
         else if (!Solver.Advance(x.R, x.S, Solver.Skills[(int)move - 1], out var n, replay: plan.FromRaphael) ||

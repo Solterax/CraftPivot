@@ -271,6 +271,12 @@ readonly struct ExpertRisk(int minimum)
     internal static bool QualityHeavy(RecipeStats r, int required) =>
         r.Goal <= 6 * r.BaseP && required >= 80 * r.BaseQ && r.Durability >= 60;
 
+    internal static bool Collectable(RecipeStats r, int required) =>
+        required == 0 && r.Level >= 98 && r.BaseP > 0 && r.BaseQ > 0 &&
+        r.Target >= 77 * r.BaseQ && r.Goal >= 23 * r.BaseP;
+
+    internal static int Objective(RecipeStats r, int required) => Collectable(r, required) ? r.Target : required;
+
     internal static bool Demanding(RecipeStats r, int required, State s = default) =>
         required > 0 && required >= .9 * r.Target &&
         (LimitedDurability(r, s) && required >= 54 * r.BaseQ && r.Goal >= 19 * r.BaseP ||
@@ -283,7 +289,7 @@ readonly struct ExpertRisk(int minimum)
 
     // The rollout model has no timed duty actions. Use it after the last effect ends.
     internal static bool Eligible(RecipeStats r, State s, int required) =>
-        Demanding(r, required, s) && s.Charges == 0 && s.Steady == 0 && s.Miracles == 0 && !s.MiracleActive && !s.Heart;
+        Demanding(r, Objective(r, required), s) && s.Charges == 0 && s.Steady == 0 && s.Miracles == 0 && !s.MiracleActive && !s.Heart;
 
     internal bool Allowed(RecipeStats r, State s, Move m)
     {

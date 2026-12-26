@@ -185,6 +185,40 @@ static class ExpertChecks
         var goodFinish = new ExpertClose(hard, 31500, transitions, half, default).Find(fish with { Condition = Condition.Good }, 0);
         if (goodFinish.Move != Blessing || goodFinish.Pass != 1 || goodFinish.Items != 0)
             throw new Exception("Unnecessary reroll displaced a finishing Good");
+        var optional = new RecipeStats(100, 332, 346, 9800, 27900, 50, 791, true, true);
+        if (!ExpertRisk.Collectable(optional, 0) || ExpertRisk.Collectable(optional, 5000) ||
+            ExpertRisk.Collectable(optional with { Level = 97 }, 0) ||
+            ExpertRisk.Collectable(optional with { Target = 10000 }, 0) ||
+            ExpertRisk.Objective(optional, 0) != optional.Target ||
+            ExpertRisk.Objective(optional, 21000) != 21000)
+            throw new Exception("Planning target escaped its expert profile");
+        var book = new ConditionBook([]);
+        var scrap = book.Find(37527, "Oizys Scrap Wood", 1459, true, true);
+        var native = ConditionBook.All.Select(c => book.Read(scrap, 0, (int)c).Used).ToArray();
+        Move Optional(State x, double[]? rates = null) =>
+            Expert.PlanStep(optional, x, 0, rates ?? native[(int)x.Condition], odds, null, 0,
+                transitions: native, tuning: ExpertRisk.Classic)?.Moves[0] ?? None;
+        var turn = new State(3, 0, 1000, 40, 740, IQ: 2, Ven: 4, CanFree: true, Charges: 1);
+        if (Optional(turn) != Steady || Optional(turn with { Charges = 0 }) == Steady)
+            throw new Exception("Optional quality ignored the available duty budget");
+        var windowStep = turn with { Steady = 2, Charges = 0, DutyUsed = true };
+        if (Optional(windowStep) != Rapid ||
+            Optional(windowStep with { P = 9000, Condition = Condition.Good }) != Precise)
+            throw new Exception("Guaranteed Rapid should pivot when it would finish early");
+        var timedStep = turn with { Miracles = 1, Charges = 0 };
+        if (Optional(timedStep, repairRoll) != Miracle || Optional(timedStep) == Miracle ||
+            Optional(timedStep with { Cp = 480 }) != Miracle ||
+            Optional(timedStep with { Cp = 480, MiracleActive = true }) == Miracle)
+            throw new Exception("Material Miracle timing ignored the condition set or buff");
+        var exhausted = new State(50, 9700, 14000, 1, 0);
+        if (Optional(exhausted) != Basic || !Completion.Allowed(optional, exhausted with { P = optional.Goal }, 0))
+            throw new Exception("Optional quality prevented a legal completion");
+        var sample = new SimulationInput(new(37527, scrap.Name, optional, 0, 100, true, 5953, 5605, 0),
+            optional.Target, 0, 1459, [native, native, native, native, native], null, false, false, 0, 0, 1, 0, 0, 16, 61400000);
+        TrialTotals batch = new();
+        Simulation.Run(sample, t => batch = t, default);
+        if (batch.Success != sample.Count || batch.Steady != sample.Count || batch.Items != 0 || batch.Miracles != 0)
+            throw new Exception("Collectable batch lost completion or exceeded the resource budget");
         var steady = s with { Steady = 1, Cp = 0 };
         var duty = Solver.Replay(r, steady, [Hasty, Basic])!;
         if (Expert.Choose(r, steady, duty, 200, odds, odds) != duty)

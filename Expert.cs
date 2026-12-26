@@ -281,6 +281,45 @@ static class Expert
         Move[]? previous, int waits, CancellationToken token = default, bool resin = false, double[][]? transitions = null,
         double[][]? rerolls = null, int tuning = 0)
     {
+        if (resin || !ExpertRisk.Collectable(r, minimum))
+            return PlanCore(r, s, minimum, odds, rerollOdds, previous, waits, token, resin, transitions, rerolls, tuning);
+
+        // A capped quality bar is desirable, but never required to finish a collectable.
+        // The live hotbar shows the same Advanced Touch discount after Standard and Observe.
+        if (s.Combo == Standard && waits > 0) s.Combo = Observe;
+        var plan = PlanCore(r, s, r.Target, odds, rerollOdds, previous, waits, token, false, transitions, rerolls, tuning, optional: true);
+        plan = CollectableFinish(r, s, plan, waits, token, transitions, rerolls, tuning);
+        if (plan is { Moves.Length: > 0 } && KeepsFinish(r, s, plan.Moves[0], token)) return plan;
+        return Completion.Ensure(r, s, Solver.Forecast(r, s, token), minimum, token);
+    }
+
+    private static bool KeepsFinish(RecipeStats r, State s, Move m, CancellationToken token)
+    {
+        if (Specialist.CostsItem(m))
+            return ExpertRisk.Activate(s, m, out var paid) && CanFinish(paid);
+        if (m == Miracle) return CanFinish(s);
+        var risk = new ExpertRisk(r.Target);
+        if (m == FinalAppraisal) return risk.Allowed(r, s, m) && CanFinish(ExpertRisk.WithAppraisal(s));
+        if (ExpertRisk.Risk(m) && s.Steady == 0 && !risk.Allowed(r, s, m)) return false;
+        if (!risk.Apply(r, s, m, 0, out var hit, out var appraisal) || appraisal || !CanFinish(hit)) return false;
+        return !ExpertRisk.Risk(m) || s.Steady > 0 ||
+            risk.Apply(r, s, m, 1, out var miss, out _) && CanFinish(miss);
+
+        bool CanFinish(State n)
+        {
+            if (n.P >= r.Goal) return true;
+            // Do not assume a favorable condition on the next step.
+            n.Condition = Normal;
+            if (Completion.Immediate(r, n, 0) != null) return true;
+            var first = n.Ven == 0 && r.Goal - n.P > 4 * r.BaseP ? Veneration : Groundwork;
+            return Reserve(r, n, first) != null || Solver.ProgressRoute(r, n, 0, token) != null;
+        }
+    }
+
+    private static Plan? PlanCore(RecipeStats r, State s, int minimum, double[] odds, double[] rerollOdds,
+        Move[]? previous, int waits, CancellationToken token, bool resin, double[][]? transitions,
+        double[][]? rerolls, int tuning, bool optional = false)
+    {
         token.ThrowIfCancellationRequested();
         bool demanding = !resin && ExpertRisk.Demanding(r, minimum, s);
         if (demanding)
@@ -298,17 +337,27 @@ static class Expert
             if (s.Heart && s.Cp <= 220 && s.Condition is not (Good or Excellent) &&
                 Solver.Advance(r, s, Solver.Skills[(int)Tricks - 1], out var restored))
                 return new([Tricks], restored, Recheck: true);
-            if (s.Step > 1 && s.Miracles > 0 && !s.MiracleActive && s.Condition == Normal &&
+            if (optional ? UseMiracle(r, s, odds) :
+                s.Step > 1 && s.Miracles > 0 && !s.MiracleActive && s.Condition == Normal &&
                 s.GS == 0 && s.MM == 0 && s.Q < minimum - 23 * r.BaseQ)
                 return new([Miracle], s, Recheck: true);
             // Look for a complete route before spending more turns on setup.
-            // These estimates only limit search cost. The plan must meet the real minimum.
+            // These estimates only limit search cost. Use the planning target for this search.
             int gap = minimum - s.Q;
             if (s.IQ >= 4 && s.GS == 0 && s.Cp >= 148 && r.Goal - s.P <= r.BaseP * 540 / 100 &&
                 gap > 23 * r.BaseQ && gap <= 60 * r.BaseQ &&
                 s.Cp + 2 * s.D + 8 * s.Manip + (s.CanFree || s.Free ? 32 : 0) > gap * 11 / r.BaseQ - 35 &&
                 Solver.Forecast(r, s, token) is { } early && early.End.Q >= minimum) return early;
-            var pick = DemandingSetup(r, s, minimum, odds, waits);
+            var pick = optional ? SteadySetup(r, s, odds) : None;
+            if (pick == None) pick = DemandingSetup(r, s, minimum, odds, waits);
+            if (optional)
+            {
+                pick = MiracleSetup(r, s, pick);
+                // When a repair discount is impossible, favor a reliable stack over a risky touch.
+                if (pick == Hasty && s.DutyUsed && s.Steady == 0 && s.IQ < 8 && s.Inn > 0 &&
+                    !s.Free && s.D > 10 && s.Cp >= 300 && s.Condition is Normal or Malleable && odds[(int)Pliant] == 0)
+                    pick = s.Combo == Observe ? Advanced : Observe;
+            }
             // Without repair discounts, estimate the remaining work in CP.
             // Reroll weak conditions before a risky Rapid or a boosted touch
             // only if durability, free actions and CP leave a deficit.
@@ -350,7 +399,7 @@ static class Expert
                     ? new([FinalAppraisal], ExpertRisk.WithAppraisal(s), Recheck: true)
                     : new([pick], next, Recheck: true);
         }
-        // Very high mandatory quality demands multiple favorable conditions.
+        // A very high quality target demands multiple favorable conditions.
         // Save the wider search for the close or when a reserve cannot be proven.
         if (!resin && ExpertRisk.Eligible(r, s, minimum))
         {
@@ -428,5 +477,101 @@ static class Expert
             if (wait != null && wait.End.Q >= plan.End.Q) return wait;
         }
         return plan;
+    }
+
+    // On recipes without native Pliant, keep the timed repair discounts
+    // for the CP-intensive part of the craft. Let strong conditions resolve first.
+    private static bool UseMiracle(RecipeStats r, State s, double[] odds)
+    {
+        if (s.Step <= 1 || s.Miracles <= 0 || s.MiracleActive || s.GS > 0 ||
+            s.MM > 0 || s.Q >= r.Target - 23 * r.BaseQ) return false;
+        if (odds[(int)Pliant] > 0) return s.Condition == Normal;
+        return s.Cp < 550 && s.Condition is Normal or Primed or Malleable;
+    }
+
+    // Use spare CP to build two stacks and extend repairs before the window ends.
+    private static Move MiracleSetup(RecipeStats r, State s, Move move)
+    {
+        if (s.Step == 1 || s.Heart || s.GS > 0 || s.Cp < 180 || s.Q >= r.Target - 23 * r.BaseQ ||
+            s.Miracles == 0 && !s.MiracleActive) return move;
+        if (s.Condition == Good && move == Tricks && s.Cp >= 320 && s.D > 10 && s.IQ < 10)
+            return Precise;
+        if (s.Condition == Primed && s.Manip == 0 && s.D <= r.Durability - 15 && r.Manip)
+            return Manipulation;
+        return move;
+    }
+
+    private static Move SteadySetup(RecipeStats r, State s, double[] odds)
+    {
+        if (s.Miracles > 0 || s.MiracleActive || s.Charges == 0 && s.Steady == 0 && !s.DutyUsed ||
+            r.Durability < 45 || r.Goal < 25 * r.BaseP ||
+            s.Heart || s.GS > 0 || s.Step > 84 || s.Q + 23 * r.BaseQ >= r.Target) return None;
+
+        if (s.Step == 1) return Reflect;
+        bool good = s.Condition is Good or Excellent;
+        bool sturdy = s.Condition is Sturdy or Robust;
+        if (s.Steady > 0)
+        {
+            // Malleable can make the last guaranteed Rapid end the craft prematurely.
+            if (r.Goal - s.P > r.BaseP * 180 / 100 &&
+                Solver.Advance(r, s, Solver.Skills[(int)Rapid - 1], out var next) && next.P < r.Goal)
+                return Rapid;
+            return good && s.Cp >= 160 ? Precise : s.Expedience ? Daring : Hasty;
+        }
+
+        if (s.Cp < 160) return None;
+        if (s.Charges > 0)
+        {
+            // Prime the repair before starting Veneration so the whole buff covers progress.
+            if (s.Condition == Primed && s.Manip == 0 && s.Ven == 0 && r.Manip) return Manipulation;
+            // Leave room for three ten-durability actions plus a finishing move.
+            if (s.D < 35 || r.Goal - s.P <= 10 * r.BaseP) return None;
+            return s.Ven == 0 ? Veneration : Steady;
+        }
+
+        // Without Pliant, a Primed Manipulation gives up to 50 durability.
+        if (odds[(int)Pliant] > 0 || odds[(int)Robust] == 0) return None;
+        if (s.Condition == Primed && s.Manip <= 1 && s.D <= 40 && r.Manip) return Manipulation;
+        if (good) return s.D > 10 && s.Inn > 0 ? Precise : Tricks;
+        if (s.Condition == Centered && s.Inn == 0 && s.D > 10 && s.IQ >= 5 && !s.Expedience &&
+            r.Goal - s.P <= r.BaseP * 180 / 100) return Innovation;
+        // A tight bar can gain a cheaper recovery on Primed or a reduced-cost Sturdy touch.
+        if (s.Manip == 0 && s.D is > 5 and <= 10 && !s.Free && s.Condition == Normal && s.Cp >= 200)
+            return Observe;
+        if (s.Manip > 0 && !s.Free)
+        {
+            if (s.D <= 10 && !sturdy) return s.Inn == 0 ? Innovation : Observe;
+            // Spend a recovery tick on Observe to discount Advanced Touch.
+            if (s.Condition is Normal or Primed or Malleable && r.Goal - s.P <= r.BaseP * 180 / 100)
+            {
+                if (s.Inn == 0) return Innovation;
+                return s.Combo == Observe ? Advanced : Observe;
+            }
+        }
+        return None;
+    }
+
+    private static Plan? CollectableFinish(RecipeStats r, State s, Plan? plan, int waits, CancellationToken token,
+        double[][]? transitions, double[][]? rerolls, int tuning)
+    {
+        // Expanded search already evaluates ExpertClose. Avoid paying for the same search twice.
+        if (tuning != ExpertRisk.Classic || transitions == null || plan is not { Moves.Length: > 0 } ||
+            plan.End.Q >= r.Target || s.Q >= r.Target || s.Step >= 95 || s.Steady > 0 || s.Appraisal != 0 ||
+            s.IQ < 7 || s.Cp is < 12 or > 150 || s.MiracleActive || r.Target - s.Q > 30 * r.BaseQ ||
+            ExpertRisk.FinishCost(r, s).Move == None) return plan;
+
+        var next = plan.Moves[0];
+        if (s.Cp > 64 && next is not (Blessing or CarefulObservation or QuickInnovation or Observe)) return plan;
+
+        // Once Blessing consumes Inner Quiet we cannot take another fully boosted touch.
+        // Prefer a guaranteed cap, or keep those stacks if the alternative can still reach it.
+        var end = new ExpertClose(r, r.Target, transitions, rerolls ?? transitions, token).Find(s, waits);
+        if (end.Pass <= 0 || end.Move == None || end.Move == next ||
+            end.Pass < 1 - 1e-9 && next != Blessing && (next != CarefulObservation || end.Pass < .40)) return plan;
+
+        if (Specialist.CostsItem(end.Move))
+            return ExpertRisk.Activate(s, end.Move, out var paid) ? new([end.Move], paid, Recheck: true) : plan;
+        return Solver.Advance(r, s, Solver.Skills[(int)end.Move - 1], out var n)
+            ? new([end.Move], n, Recheck: true) : plan;
     }
 }
