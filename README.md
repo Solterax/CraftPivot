@@ -41,7 +41,7 @@ Craft Pivot follows the normal or Cosmic crafting log. It opens on the right whe
 
 **Trial Synthesis.** Clicking the crafting log’s Trial Synthesis button switches to the required saved gearset before opening settings. This first click does not use items or begin a craft. Choose starting quality and the normal-condition option in the trial dialog. **Start Crafting** runs a trial using those settings, including repeats. Trial starts use the same Auto and supply preferences. Enabled food and medicine spend real items even during trials. After both buffs are active, Craft Pivot reopens the dialog and submits your saved trial settings automatically. No recipe ingredients are needed.
 
-**Gear checks.** Open the gear beside **Simulate** and look under **Before each craft**. Craft Pivot checks equipped gear after switching jobs and before using consumables on every start and repeat, including trials. Broken gear always blocks synthesis until repaired. Gear automation is off by default.
+**Gear checks.** Open the gear beside **Start Auto with each craft** and look under **Before each craft**. Craft Pivot checks equipped gear after switching jobs and before using consumables on every start and repeat, including trials. Broken gear always blocks synthesis until repaired. Gear automation is off by default.
 
 - **Repair gear** runs Repair All on equipped gear if any piece falls below **Minimum condition** (30% by default). Self-repair requires suitable dark matter and crafting job levels.
 - **Use nearby NPC mender** spends gil for repairs. Craft Pivot looks for the nearest targetable mender within 60 yalms. If walking is needed, enable Mapping The Realm and vnavmesh. You stay at the mender after repair.
@@ -82,7 +82,7 @@ Game locks and confirmation always apply. Longer waits can reduce Material Mirac
 
 Equip each crafting job briefly to save its stats. Craft Pivot records each job separately for the current character, including when you log in or reload the plugin. After gear, level or buff changes, it waits for stable readings before updating that job. The snapshot includes level, craftsmanship, control, maximum CP, tool bonus, Manipulation and specialist status.
 
-Select a recipe, click **Simulate** beside **Start Auto with each craft**, enter 1 to 50,000 attempts and click **Run simulation**. The simulator uses the recipe job's last snapshot even if another job is equipped. Check the displayed values and capture time. Food and medicine active at capture are already included. Re-equip the job to refresh older values.
+Select a recipe, expand **Details**, click **Simulate**, enter 1 to 50,000 attempts and click **Run simulation**. The simulator uses the recipe job's last snapshot even if another job is equipped. Check the displayed values and capture time. Food and medicine active at capture are already included. Re-equip the job to refresh older values.
 
 Each run keeps those stats fixed and uses the starting quality from the Raphael tab (zero by default), available delineations and permitted duty charges. The simulator checks a matching Raphael rotation when enabled. Live crafting uses current stats.
 

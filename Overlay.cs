@@ -142,7 +142,7 @@ public sealed partial class Plugin
         }
     }
 
-    private float compactHeight, liveHeight;
+    private float compactHeight, liveHeight, autoFitContentHeight;
     private bool wasExpanded, detailsOpen;
 
     private void DrawOverlay(long now, AnchorBounds? anchor)
@@ -156,7 +156,9 @@ public sealed partial class Plugin
         // Keep the action row stable. Only expanded live content needs a resizable scroll area.
         bool expanded = live && (detailsOpen || settings);
         var flags = expanded ? ImGuiWindowFlags.None : ImGuiWindowFlags.AlwaysAutoResize;
-        if (live && !expanded) flags |= ImGuiWindowFlags.NoScrollbar;
+        float availableHeight = Math.Min(maxHeight, area.Y - 2 * ImGui.GetStyle().DisplaySafeAreaPadding.Y);
+        if (!expanded && OverlayFit.Fits(autoFitContentHeight, availableHeight))
+            flags |= ImGuiWindowFlags.NoScrollbar;
         float height = expanded ? Math.Min(maxHeight, liveHeight > 0 ? liveHeight : Unit * 29) : compactHeight;
         if (anchor is { } window)
         {
@@ -249,7 +251,16 @@ public sealed partial class Plugin
             }
             if (expanded) ImGui.EndChild();
         }
-        finally { ImGui.End(); }
+        finally
+        {
+            // Include the title and bottom padding even when the compact view returns early.
+            if (show && !expanded)
+            {
+                var style = ImGui.GetStyle();
+                autoFitContentHeight = ImGui.GetCursorPosY() - style.ItemSpacing.Y + style.WindowPadding.Y;
+            }
+            ImGui.End();
+        }
     }
 
     private void DetailsHeader()
@@ -257,7 +268,9 @@ public sealed partial class Plugin
         Divider();
         ImGui.SetNextItemOpen(detailsOpen, ImGuiCond.Always);
         detailsOpen = ImGui.CollapsingHeader("Details###CraftPivotDetails");
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Forecast, condition chances, rotations and statistics");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(context.Live
+            ? "Forecast, condition chances, rotations and statistics"
+            : "Simulation, condition statistics and Raphael rotation");
     }
 
     private void DrawDetails()
@@ -265,6 +278,14 @@ public sealed partial class Plugin
         if (ToolIcon(false)) { if (showStats) showStats = false; else OpenStats(); }
         ImGui.SameLine();
         if (Button("Stats")) OpenStats(1);
+        if (!context.Live && context.Selection != null)
+        {
+            ImGui.SameLine();
+            ImGui.BeginDisabled(preparation != null);
+            if (Button("Simulate")) OpenStats(5);
+            ImGui.EndDisabled();
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Test this recipe without crafting or spending items.");
+        }
         if (context.Live)
         {
             if (snapshot is { } craft) Forecast(craft.R, craft.S);

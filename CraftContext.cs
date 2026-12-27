@@ -14,6 +14,12 @@ internal readonly record struct AnchorBounds(float X, float Y, float Width)
     }
 }
 
+internal static class OverlayFit
+{
+    // ImGui rounds auto-fit heights down. Ignore a fractional pixel of overflow.
+    internal static bool Fits(float content, float available) => content <= MathF.Floor(available) + 1;
+}
+
 internal sealed class CraftContext
 {
     internal Preview? Selection { get; private set; }

@@ -8,6 +8,9 @@ static class ContextChecks
         check(new AnchorBounds(700, 750, 800).Attach(1600, 900, 400, 300, 6) == (294, 600), "left fallback and bottom clamp");
         check(new AnchorBounds(250, -20, 700).Attach(1000, 700, 400, 380, 6) == (0, 0), "narrow screen uses larger left margin");
         check(new AnchorBounds(50, 30, 700).Attach(1000, 700, 400, 380, 6) == (600, 30), "narrow screen uses larger right margin");
+        check(OverlayFit.Fits(0, 500) && OverlayFit.Fits(224, 500), "compact log needs no scrollbar");
+        check(OverlayFit.Fits(224.75f, 224), "ignore fractional auto-fit overflow");
+        check(!OverlayFit.Fits(226, 224) && !OverlayFit.Fits(750, 500), "allow scrolling for overflowing content");
         var context = new CraftContext();
         Preview normal = new(5, "Maple Lumber", 9, 100, 40, false);
         Preview cosmic = new(37987, "Archaeological Extraction Resin", 7200, 24100, 80, true);
