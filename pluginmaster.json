@@ -3,7 +3,7 @@
     "Author": "Solterax",
     "Name": "Craft Pivot",
     "InternalName": "CraftPivot",
-    "AssemblyVersion": "0.20.28.0",
+    "AssemblyVersion": "0.20.29.0",
     "Description": "Start Crafting supports a repeat count and saved inventory food and medicine. Compare a local Raphael CLI macro in /craftpivot raphael and choose fastest, custom or macro timing. Open a normal or Cosmic recipe to preview it. Use next step executes one suggestion during synthesis. Compares touch combos with condition opportunities and lets you cap each Stellar action per craft. Use /craftpivot for settings and Appearance, /craftpivot stats for conditions and activity, or /craftpivot perf for performance. Specialist delineation spending is opt-in. Experimental estimates. Start Auto for one craft or follow suggestions manually. Use /craftpivot stop to stop.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/Solterax/CraftPivot",
@@ -19,9 +19,9 @@
     "LoadPriority": 0,
     "Punchline": "Recalculate crafting rotations after every step, including Cosmic Exploration.",
     "AcceptsFeedback": true,
-    "LastUpdate": "1798364585",
-    "Changelog": "Details forecasts up to 100 continuations from your current synthesis, including failed actions, condition changes and remaining resources. See average final quality, maximum quality and completion chances, remaining actions and next action success. Auto never waits for the forecast.",
-    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.20.28/CraftPivot-plugin.zip",
-    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.20.28/CraftPivot-plugin.zip"
+    "LastUpdate": "1798364714",
+    "Changelog": "Removed redundant recheck messages from Details. Forecasts and automatic replanning are unchanged.",
+    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.20.29/CraftPivot-plugin.zip",
+    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.20.29/CraftPivot-plugin.zip"
   }
 ]

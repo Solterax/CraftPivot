@@ -294,7 +294,7 @@ public sealed partial class Plugin
             else Pair("Forecasted finish", "Reading synthesis...", Muted, Muted);
             if (ImGui.TreeNode("Projected rotation"))
             {
-                ImGui.TextDisabled(pending is { IsCompletedSuccessfully: true, Result.ProgressReserve: true } ? "Progress reserve only. Replans each step." : "Unknown steps assume Normal.");
+                ImGui.TextDisabled(pending is { IsCompletedSuccessfully: true, Result.ProgressReserve: true } ? "Progress reserve only." : "Unknown steps assume Normal.");
                 if (ImGui.BeginChild("rotation", new Vector2(0, 6 * ImGui.GetTextLineHeightWithSpacing()), false))
                 {
                     if (pending is { IsCompletedSuccessfully: true, Result: { } plan })
@@ -535,10 +535,8 @@ public sealed partial class Plugin
             if (plan.FromRaphael) ImGui.TextColored(Good, "Raphael   ·   Target guaranteed in simulation");
             var next = plan.Moves[0];
             if (Specialist.CostsItem(next)) ImGui.TextColored(Colours[Tone.Streak], "Consumes 1 Crafter's Delineation");
-            if (plan.Recheck) ImGui.TextDisabled("Rechecking after this action.");
-            else if (next is Move.Miracle or Move.CarefulObservation) ImGui.TextDisabled("Recheck after the condition changes.");
-            else if (plan.Moves[^1] == Move.Miracle) ImGui.TextDisabled("Preview ends at Material Miracle.");
-            else if (plan.ProgressReserve) ImGui.TextDisabled("Progress reserved. Rechecking quality each step.");
+            if (plan.Moves.Length > 1 && plan.Moves[^1] == Move.Miracle) ImGui.TextDisabled("Preview ends at Material Miracle.");
+            else if (plan.ProgressReserve) ImGui.TextDisabled("Progress reserved.");
             if (!plan.ProgressReserve && plan.End.P >= r.Goal && plan.End.Q < r.Target)
             {
                 if (plan.End.Q < requiredQuality) ImGui.TextColored(Bad, "Below the recipe minimum.");
