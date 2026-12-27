@@ -20,7 +20,7 @@ Craft Pivot recommends the next crafting action in Final Fantasy XIV. It recalcu
 | `/craftpivot` | Toggle settings or reopen the panel. |
 | `/craftpivot stop` | Stop Auto, preparation and future repeats. |
 | `/craftpivot simulate 5000` | Simulate the selected recipe 5,000 times. |
-| `/craftpivot simulate` | Open the simulation tab and review the last run. |
+| `/craftpivot simulate` | Show the simulator below Details for a selected recipe. |
 | `/craftpivot simulate cancel` | Cancel a run and keep partial results. |
 | `/craftpivot stats` | Open condition statistics. |
 | `/craftpivot perf` | Open performance statistics. |
@@ -82,9 +82,9 @@ Game locks and confirmation always apply. Longer waits can reduce Material Mirac
 
 Equip each crafting job briefly to save its stats. Craft Pivot records each job separately for the current character, including when you log in or reload the plugin. After gear, level or buff changes, it waits for stable readings before updating that job. The snapshot includes level, craftsmanship, control, maximum CP, tool bonus, Manipulation and specialist status.
 
-Select a recipe, expand **Details**, click **Simulate**, enter 1 to 50,000 attempts and click **Run simulation**. The simulator uses the recipe job's last snapshot even if another job is equipped. Check the displayed values and capture time. Food and medicine active at capture are already included. Re-equip the job to refresh older values.
+Select a recipe, click **Simulate** beside the settings gear, enter 1 to 50,000 attempts and click **Run simulation**. Click **Simulate** again to hide the panel below **Details**. Hiding it keeps any simulation running. The simulator uses the recipe job's last snapshot even if another job is equipped. Check the displayed values and capture time. Food and medicine active at capture are already included. Re-equip the job to refresh older values.
 
-Each run keeps those stats fixed and uses the starting quality from the Raphael tab (zero by default), available delineations and permitted duty charges. The simulator checks a matching Raphael rotation when enabled. Live crafting uses current stats.
+Each run keeps those stats fixed and uses the simulator’s **Starting quality** value (zero by default), available delineations and permitted duty charges. Starting quality is capped at the recipe’s HQ material limit and resets to zero when you select another recipe. The simulator checks a matching Raphael rotation when enabled. Live crafting uses current stats.
 
 | Metric | How to read it |
 | --- | --- |

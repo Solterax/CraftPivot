@@ -2,6 +2,37 @@ using static CraftPivot.Move;
 
 namespace CraftPivot;
 
+internal sealed class SimulationQuality
+{
+    private uint recipe;
+    internal int Value { get; private set; }
+    internal int Maximum { get; private set; }
+    internal int Revision { get; private set; }
+
+    internal void Select(uint id, int quality, int materialPercent)
+    {
+        int maximum = (int)((long)Math.Max(0, quality) * Math.Clamp(materialPercent, 0, 100) / 100);
+        if (recipe == id && Maximum == maximum) return;
+        Value = recipe == id ? Math.Min(Value, maximum) : 0;
+        recipe = id;
+        Maximum = maximum;
+        Revision++;
+    }
+
+    internal void Edit(string text)
+    {
+        long value = 0;
+        foreach (char c in text)
+        {
+            if (!char.IsAsciiDigit(c)) { value = 0; break; }
+            value = Math.Min(Maximum, value * 10 + c - '0');
+        }
+        Value = (int)value;
+        // A changed ID discards ImGui's unbounded input buffer on the next frame.
+        if (text.Length != 0 && text != Value.ToString()) Revision++;
+    }
+}
+
 // Snapshot everything on the framework thread. The worker has no game or inventory handles.
 internal sealed record SimulationInput(MacroInput Recipe, int Target, int Minimum, int Flags,
     double[][][] Rates, Raphael? Rotation, bool Expanded, bool SpecialistEnabled, int Stock,

@@ -130,7 +130,7 @@ public sealed partial class Plugin
             DrawBatchRow();
             // Follow the active game window even between recipe and solver polls.
             var anchor = ReadAnchorBounds();
-            if (settings || maintenance != null || context.Show(anchor.HasValue, config.AutoShow, auto.Running || preparation != null))
+            if (settings || maintenance != null || context.Show(anchor.HasValue, config.AutoShow || simulationOpen && !context.Live, auto.Running || preparation != null))
                 DrawOverlay(now, anchor);
             else wasExpanded = false;
             if (draft != null) DrawAppearance(draft);
@@ -238,7 +238,8 @@ public sealed partial class Plugin
             }
             if (showPreparation) PreparationControls(now);
             if (!settings) DetailsHeader();
-            if (!settings && !detailsOpen) return;
+            bool showSimulation = simulationOpen && !live && context.Selection != null;
+            if (!settings && !detailsOpen && !showSimulation) return;
             if (live && !expanded) return; // Allocate the expanded area on the next frame.
             if (!expanded || ImGui.BeginChild("##details", Vector2.Zero, false))
             {
@@ -248,6 +249,13 @@ public sealed partial class Plugin
                     DetailsHeader();
                 }
                 if (detailsOpen) DrawDetails();
+                if (showSimulation)
+                {
+                    Divider();
+                    ImGui.PushID("CraftPivotSimulation");
+                    try { SimulationView(); }
+                    finally { ImGui.PopID(); }
+                }
             }
             if (expanded) ImGui.EndChild();
         }
@@ -270,7 +278,7 @@ public sealed partial class Plugin
         detailsOpen = ImGui.CollapsingHeader("Details###CraftPivotDetails");
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(context.Live
             ? "Forecast, condition chances, rotations and statistics"
-            : "Simulation, condition statistics and Raphael rotation");
+            : "Condition statistics and Raphael rotation");
     }
 
     private void DrawDetails()
@@ -278,14 +286,6 @@ public sealed partial class Plugin
         if (ToolIcon(false)) { if (showStats) showStats = false; else OpenStats(); }
         ImGui.SameLine();
         if (Button("Stats")) OpenStats(1);
-        if (!context.Live && context.Selection != null)
-        {
-            ImGui.SameLine();
-            ImGui.BeginDisabled(preparation != null);
-            if (Button("Simulate")) OpenStats(5);
-            ImGui.EndDisabled();
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Test this recipe without crafting or spending items.");
-        }
         if (context.Live)
         {
             if (snapshot is { } craft) Forecast(craft.R, craft.S);

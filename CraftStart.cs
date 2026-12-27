@@ -144,7 +144,14 @@ public sealed unsafe partial class Plugin
         bool edit = ImGui.Checkbox("Start Auto with each craft", ref config.AutoOnStart);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Applies to Start Crafting only. Runs the selected number of crafts.");
         ImGui.EndDisabled();
-        Right(ImGui.GetFrameHeight());
+        float group = ImGui.CalcTextSize("Simulate").X + ImGui.GetStyle().FramePadding.X * 2
+            + ImGui.GetStyle().ItemSpacing.X + ImGui.GetFrameHeight();
+        Right(group);
+        if (Button("Simulate")) simulationOpen = !simulationOpen;
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(simulationOpen
+            ? "Hide the simulator. Running simulations will continue."
+            : "Show the simulator below Details. No items are spent.");
+        ImGui.SameLine();
         if (ToolIcon(true)) settings = !settings;
         ImGui.BeginDisabled(preparation != null);
         edit |= ImGui.Checkbox("Use food and medicine", ref config.UseSupplies);

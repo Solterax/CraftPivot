@@ -6,6 +6,8 @@ namespace CraftPivot;
 
 public sealed unsafe partial class Plugin
 {
+    private bool simulationOpen;
+    private readonly SimulationQuality simulationQuality = new();
     private int simulationCount = 100;
     private SimulationInput? simulated;
     private TrialTotals totals = new();
@@ -18,11 +20,21 @@ public sealed unsafe partial class Plugin
     {
         var words = args.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (words.Length == 0 || !words[0].Equals("simulate", StringComparison.OrdinalIgnoreCase)) return false;
-        OpenStats(5);
-        if (words.Length == 1) return true;
         if (words.Length == 2 && words[1].Equals("cancel", StringComparison.OrdinalIgnoreCase))
+        {
             simulationCancel?.Cancel();
-        else if (words.Length == 2 && int.TryParse(words[1], out int count) && count is >= 1 and <= Simulation.MaxCount)
+            return true;
+        }
+        if (context.Selection == null || context.Live)
+        {
+            chat.PrintError("[Craft Pivot] Select a recipe in the crafting log to view the simulator.");
+            return true;
+        }
+        simulationOpen = true;
+        nextCollapsed = false;
+        context.Dismissed = false;
+        if (words.Length == 1) return true;
+        if (words.Length == 2 && int.TryParse(words[1], out int count) && count is >= 1 and <= Simulation.MaxCount)
         {
             if (!Simulating) { simulationCount = count; StartSimulation(); }
         }
@@ -41,6 +53,8 @@ public sealed unsafe partial class Plugin
         if (r.BaseP <= 0 || r.BaseQ <= 0 || r.MaxCp <= 0)
             throw new InvalidOperationException("Crafting stats are unavailable.");
         var recipe = data.GetExcelSheet<Recipe>().GetRow(input.Id);
+        SelectSimulationQuality(recipe, r.Target);
+        input = input with { Initial = simulationQuality.Value };
         bool hasQuality = recipe.CanHq || recipe.ItemResult.Value.AlwaysCollectable || recipe.Number == 0;
         int target = hasQuality ? Math.Max(minimum, r.Target * config.Target / 100) : minimum;
         // Read a private copy of the probabilities without recording a synthetic recipe or step.
@@ -77,6 +91,47 @@ public sealed unsafe partial class Plugin
         catch (Exception e) { simulationError = e.Message; }
     }
 
+    private uint materialRecipe;
+    private int materialPercent;
+
+    private void SelectSimulationQuality(Recipe recipe, int quality)
+    {
+        if (materialRecipe != recipe.RowId)
+        {
+            materialPercent = 0;
+            if (recipe.MaterialQualityFactor > 0)
+                for (int i = 0; i < recipe.Ingredient.Count; i++)
+                {
+                    if (recipe.AmountIngredient[i] == 0 || recipe.Ingredient[i].RowId == 0) continue;
+                    var item = recipe.Ingredient[i].Value;
+                    if (!item.CanBeHq || item.LevelItem.RowId == 0) continue;
+                    materialPercent = recipe.MaterialQualityFactor;
+                    break;
+                }
+            materialRecipe = recipe.RowId;
+        }
+        simulationQuality.Select(recipe.RowId, quality, materialPercent);
+    }
+
+    private void StartingQualityField(Preview preview, CrafterStats stats)
+    {
+        var recipe = data.GetExcelSheet<Recipe>().GetRow(preview.Id);
+        var table = RecipeTable(recipe, stats.Level);
+        int quality = (int)((long)table.Quality * recipe.QualityFactor / 100);
+        SelectSimulationQuality(recipe, quality);
+        int max = simulationQuality.Maximum;
+        string entered = simulationQuality.Value.ToString();
+        ImGui.SetNextItemWidth(Unit * 10);
+        ImGui.BeginDisabled(max == 0);
+        if (ImGui.InputText($"Starting quality##initial{simulationQuality.Revision}", ref entered, 32,
+            ImGuiInputTextFlags.CharsDecimal | ImGuiInputTextFlags.AutoSelectAll))
+            simulationQuality.Edit(entered);
+        ImGui.EndDisabled();
+        Right(ImGui.CalcTextSize($"Max {max:N0}").X);
+        ImGui.TextDisabled($"Max {max:N0}");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Maximum starting quality from HQ materials for this recipe.");
+    }
+
     private void SimulationView()
     {
         bool running = Simulating;
@@ -90,19 +145,25 @@ public sealed unsafe partial class Plugin
             if (context.Selection is { } preview)
             {
                 ImGui.TextWrapped(preview.Name);
+                var saved = SimulationStats(preview.Job);
+                bool ready = saved != null && preparation == null;
+                if (saved != null)
+                {
+                    try { StartingQualityField(preview, saved.Stats); }
+                    catch (InvalidOperationException e) { ready = false; ImGui.TextWrapped(e.Message); }
+                }
                 ImGui.SetNextItemWidth(Unit * 10);
                 ImGui.InputInt("Crafts", ref simulationCount);
                 ImGui.SameLine();
                 bool valid = simulationCount is >= 1 and <= Simulation.MaxCount;
-                var saved = SimulationStats(preview.Job);
-                ImGui.BeginDisabled(!valid || saved == null);
-                if (Button("Run simulation") && valid && saved != null) StartSimulation();
+                ImGui.BeginDisabled(!valid || !ready);
+                if (Button("Run simulation") && valid && ready) StartSimulation();
                 ImGui.EndDisabled();
                 if (!valid) ImGui.TextColored(Bad, $"Enter 1 to {Simulation.MaxCount:N0} crafts.");
                 if (saved is { Stats: var stats })
                 {
-                    Pair($"Lv. {stats.Level}  ·  Craftsmanship / Control / CP", $"{stats.Craftsmanship} / {stats.Control} / {stats.MaxCp}", Ink, Muted);
-                    ImGui.TextDisabled($"Saved {saved.CapturedUtc.ToLocalTime():g}  ·  Includes buffs at capture");
+                    Pair($"Lv. {stats.Level}  ·  Craft / Control / CP", $"{stats.Craftsmanship} / {stats.Control} / {stats.MaxCp}", Ink, Muted);
+                    ImGui.TextDisabled($"Saved {saved.CapturedUtc.ToLocalTime():g}  ·  Buffs included");
                     if (ImGui.IsItemHovered()) ImGui.SetTooltip("Equip this job to refresh its stats. Simulations spend no items.");
                 }
                 else ImGui.TextWrapped("Equip this recipe's crafting job briefly to save its stats.");
@@ -138,8 +199,8 @@ public sealed unsafe partial class Plugin
             {
                 Pair("Craftsmanship / Control / CP", $"{input.Recipe.Craftsmanship} / {input.Recipe.Control} / {input.Recipe.Stats.MaxCp}", Ink, Muted);
                 Pair("Starting / mandatory quality", $"{input.Recipe.Initial:N0} / {input.Minimum:N0}", Ink, Muted);
-                Pair("Delineations available per trial", input.Stock.ToString(), Ink, Muted);
-                Pair("Heart and Soul / Quick Innovation / Rerolls", $"{result.Heart} / {result.Quick} / {result.Rerolls}", Ink, Muted);
+                Pair("Delineations per trial", input.Stock.ToString(), Ink, Muted);
+                Pair("Heart / Quick / Rerolls", $"{result.Heart} / {result.Quick} / {result.Rerolls}", Ink, Muted);
                 if (input.Miracles + input.Charges > 0)
                     Pair("Material Miracle / Steady Hand uses", $"{result.Miracles} / {result.Steady}", Ink, Muted);
                 Pair("Finished below minimum", result.BelowMinimum.ToString("N0"), Ink, result.BelowMinimum > 0 ? Bad : Muted);
@@ -155,6 +216,6 @@ public sealed unsafe partial class Plugin
                 $"Success {Rate(result.Success)} | Target {input.Target} reached {Rate(result.Target)} | Max quality {Rate(result.Max)}\n" +
                 $"Finished below minimum {result.BelowMinimum} | End craft if stalled {input.EndCraftIfStalled}\n" +
                 $"Mean quality {result.Quality/n:N1} | Steps {result.Steps/n:N2} | Delineations {result.Items} ({result.Items/n:N3} per trial)\n" +
-                $"Craftsmanship {input.Recipe.Craftsmanship} | Control {input.Recipe.Control} | CP {input.Recipe.Stats.MaxCp} | Seed {input.Seed}");
+                $"Craftsmanship {input.Recipe.Craftsmanship} | Control {input.Recipe.Control} | CP {input.Recipe.Stats.MaxCp} | Starting quality {input.Recipe.Initial} | Seed {input.Seed}");
     }
 }
