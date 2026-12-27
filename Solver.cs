@@ -235,7 +235,7 @@ static class Solver
         if (start.Miracles > 0 && !start.MiracleActive && start.Step > 1 && start.Condition == Condition.Normal &&
             start.Combo == Move.None && start.GS == 0 && start.MM == 0 && best.Moves.Length >= 5 && best.End.Q < r.Target)
             return new([Move.Miracle], start);
-        if (start.Condition == Condition.Centered && start.Steady == 0 && best.End.Q < r.Target && start.D > 10)
+        if (SimulationBatch.Active == null && start.Condition == Condition.Centered && start.Steady == 0 && best.End.Q < r.Target && start.D > 10)
             best = best with { Alternative = CenteredOption(r, start, best, token) };
         return best;
     }
@@ -268,7 +268,7 @@ static class Solver
         for (int i = 0; i < moves.Length; i++)
         {
             if (!Advance(r, s, Skills[(int)moves[i] - 1], out var n)) return null;
-            if (n.P >= r.Goal) return new(moves[..(i + 1)], n);
+            if (n.P >= r.Goal) return new(i + 1 == moves.Length ? moves : moves[..(i + 1)], n);
             s = n;
         }
         return null;
@@ -295,6 +295,22 @@ static class Solver
     }
 
     private static Plan? Search(RecipeStats r, State start, CancellationToken token, bool rescue = false, bool hold = false)
+    {
+        if (SimulationBatch.Active is not { } batch) return Find(r, start, token, rescue, hold);
+        // This tree excludes all paid actions. Special is carried unchanged by Advance.
+        // Keep Heart, condition, charges, and every other action-affecting field in the key.
+        var key = (r, State: start with { Special = default }, rescue, hold);
+        var memo = batch.Engine.Searches;
+        if (!memo.TryGet(key, out var plan))
+        {
+            plan = Find(r, key.State, token, rescue, hold);
+            memo.Store(key, plan);
+        }
+        return plan == null || start.Special == default ? plan :
+            plan with { End = plan.End with { Special = start.Special } };
+    }
+
+    private static Plan? Find(RecipeStats r, State start, CancellationToken token, bool rescue, bool hold)
     {
         var workspace = Interlocked.Exchange(ref idle, null) ?? new Workspace();
         try { return SearchCore(workspace, r, start, token, rescue, hold); }
@@ -362,10 +378,11 @@ static class Solver
                 while (band.TryDequeue(out var node, out _)) frontier.Add(node);
         }
         if (best == null) return null;
-        var path = new List<Move>();
-        for (var node = best; node.Parent != null; node = node.Parent) path.Add(node.Action);
-        path.Reverse();
-        return new(path.ToArray(), best.S);
+        int count = 0;
+        for (var node = best; node.Parent != null; node = node.Parent) count++;
+        var path = new Move[count];
+        for (var node = best; node.Parent != null; node = node.Parent) path[--count] = node.Action;
+        return new(path, best.S);
     }
 }
 

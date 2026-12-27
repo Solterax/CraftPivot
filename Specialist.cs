@@ -65,7 +65,7 @@ readonly record struct Specialist(int Stock, bool Reroll, bool Heart, bool Quick
             expected += odds[(int)c] * Math.Min(r.Target, route.End.Q);
         }
         return expected > best + .25 * r.BaseQ
-            ? new Plan([Move.CarefulObservation], s, $"Reroll estimate {expected:F0} quality")
+            ? new Plan([Move.CarefulObservation], s, SimulationBatch.Active != null ? null : $"Reroll estimate {expected:F0} quality")
             : result;
     }
 }

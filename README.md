@@ -84,6 +84,10 @@ Equip each crafting job briefly to save its stats. Craft Pivot records each job 
 
 Select a recipe, click **Simulate** beside the settings gear, enter 1 to 50,000 attempts and click **Run simulation**. Click **Simulate** again to hide the panel below **Details**. Hiding it keeps any simulation running. The simulator uses the recipe job's last snapshot even if another job is equipped. Check the displayed values and capture time. Food and medicine active at capture are already included. Re-equip the job to refresh older values.
 
+**Balanced** automatically adjusts between one and three workers according to available processors and CPU load. Short batches and the dedicated Archaeological Extraction Resin calculation run sequentially. Search depth stays the same.
+
+Matching completed runs display **Cached** and retain their original seed. Hold **Shift** when clicking **Run simulation** to generate a fresh sample. The cache keeps up to eight completed samples in memory. Partial runs are excluded. IPC starts always request a fresh sample.
+
 Each run keeps those stats fixed and uses the simulator’s **Starting quality** value (zero by default), available delineations and permitted duty charges. Starting quality is capped at the recipe’s HQ material limit and resets to zero when you select another recipe. The simulator checks a matching Raphael rotation when enabled. Live crafting uses current stats.
 
 | Metric | How to read it |

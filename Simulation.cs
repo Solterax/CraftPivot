@@ -60,24 +60,55 @@ internal sealed record TrialTotals(int Done = 0, int Success = 0, int Target = 0
 
 internal static class Simulation
 {
-    // A single immutable input owns this tree. The parent identifies the full
-    // preceding decision path, including the carried plan, without copying it.
-    private sealed class Openings
-    {
-        internal readonly Dictionary<(int Parent, State State, int Waits), (int Id, Plan Plan)> Nodes = new();
-    }
-
     internal const int MaxCount = 50000;
-    internal static void Run(SimulationInput input, Action<TrialTotals> publish, CancellationToken token)
+    internal static void Run(SimulationInput input, Action<TrialTotals> publish, CancellationToken token,
+        SimulationEngine? engine = null, Action<int, Trial>? observe = null)
     {
         if (input.Count is < 1 or > MaxCount) throw new ArgumentOutOfRangeException(nameof(input.Count));
+        token.ThrowIfCancellationRequested();
         var totals = new TrialTotals();
-        var cache = input.Count > 1 ? new Openings() : null;
-        for (int i = 0; i < input.Count; i++)
+        var batch = new SimulationBatch(engine ?? new());
+        var balance = new BalancedWorkers();
+        var gate = new object();
+        // Resin's specialised breakpoint uses shared, lazily populated lookup tables.
+        bool serial = input.Count < 8 || input.Recipe.Id == 37987 && input.Miracles == 1;
+        int offset = 0;
+        while (offset < input.Count)
         {
             token.ThrowIfCancellationRequested();
-            totals = totals.Add(Attempt(input, input.Seed + i, token, cache), input);
-            publish(totals);
+            int workers = serial ? 1 : balance.Count();
+            int end = Math.Min(offset + workers * 16, input.Count);
+            if (workers == 1)
+            {
+                for (int i = offset; i < end; i++) RunOne(i);
+            }
+            else Parallel.For(offset, end, new ParallelOptions
+            {
+                MaxDegreeOfParallelism = workers, CancellationToken = token, TaskScheduler = TaskScheduler.Default
+            }, RunOne);
+            offset = end;
+        }
+        token.ThrowIfCancellationRequested();
+        engine?.Remember(input, totals);
+
+        void RunOne(int index)
+        {
+            token.ThrowIfCancellationRequested();
+            var prior = SimulationBatch.Active;
+            Trial trial;
+            try
+            {
+                SimulationBatch.Active = batch;
+                trial = Attempt(input, input.Seed + index, token, batch);
+            }
+            finally { SimulationBatch.Active = prior; }
+            lock (gate)
+            {
+                token.ThrowIfCancellationRequested();
+                observe?.Invoke(index, trial);
+                totals = totals.Add(trial, input);
+                publish(totals);
+            }
         }
     }
 
@@ -92,9 +123,8 @@ internal static class Simulation
     internal static Trial Attempt(SimulationInput input, int seed, CancellationToken token = default) =>
         Attempt(input, seed, token, null);
 
-    private static Trial Attempt(SimulationInput input, int seed, CancellationToken token, Openings? cache)
+    private static Trial Attempt(SimulationInput input, int seed, CancellationToken token, SimulationBatch? cache)
     {
-        int parent = 0;
         var recipe = input.Recipe;
         var r = recipe.Stats with { Target = input.Target };
         var s = new State(1, 0, recipe.Initial, r.Durability, r.MaxCp, CanFree: Solver.Unlocked(Move.Perfection, r.Level),
@@ -117,15 +147,10 @@ internal static class Simulation
             var rates = input.Rates[s.MiracleActive ? 1 : 0];
             var rerolls = input.Rates[s.MiracleActive ? 4 : 3];
             bool resin = recipe.Id == 37987 && input.Miracles == 1;
-            Plan? plan;
-            var key = (parent, s, waits);
-            bool opening = cache != null && parent >= 0 && actionsUsed < 8;
-            if (opening && cache!.Nodes.TryGetValue(key, out var saved))
+            var key = new SimulationBatch.DecisionKey(s, waits, tail);
+            if (cache == null || !cache.Decisions.TryGet(key, out var decision))
             {
-                (parent, plan) = saved;
-            }
-            else
-            {
+                Plan? plan;
                 plan = ReliableRotation.Choose(input.Rotation, recipe.Id, r, s, input.Flags, recipe.Expert, token);
                 if (plan == null && recipe.Expert)
                 {
@@ -144,15 +169,11 @@ internal static class Simulation
                     plan = Completion.Ensure(r, s, plan, input.Minimum, token);
                 }
                 plan = Completion.OnStall(r, s, plan, input.EndCraftIfStalled, token);
-                if (opening && cache!.Nodes.Count < 1024 && plan != null)
-                {
-                    parent = cache.Nodes.Count + 1;
-                    cache.Nodes.Add(key, (parent, plan));
-                }
-                else parent = -1;
+                decision = SimulationBatch.Decision.From(plan);
+                cache?.Decisions.Store(key, decision);
             }
-            if (plan == null || plan.Moves.Length == 0) return End(TrialOutcome.Stalled);
-            var move = plan.Moves[0];
+            var move = decision.First;
+            if (move == None) return End(TrialOutcome.Stalled);
             tail = null;
             if (move == Miracle)
             {
@@ -180,7 +201,7 @@ internal static class Simulation
             }
             if (move == FinalAppraisal)
             {
-                if (!plan.Recheck || !risk.Allowed(r, s, move)) return End(TrialOutcome.Blocked);
+                if (!decision.Recheck || !risk.Allowed(r, s, move)) return End(TrialOutcome.Blocked);
                 s = ExpertRisk.WithAppraisal(s);
                 s.MiracleActive = remainingMs > 0;
                 continue;
@@ -188,13 +209,13 @@ internal static class Simulation
             double roll = actions.NextDouble();
             State next = default;
             bool valid = ExpertRisk.Risk(move) && s.Steady == 0
-                ? plan.Recheck && risk.Allowed(r, s, move) &&
+                ? decision.Recheck && risk.Allowed(r, s, move) &&
                   risk.Apply(r, s, move, roll, out next, out var needsBuff) && !needsBuff
-                : Solver.Advance(r, s, Solver.Skills[(int)move - 1], out next, replay: plan.FromRaphael);
-            if (!valid || !Completion.Allowed(r, next, plan.FinishStall ? 0 : input.Minimum)) return End(TrialOutcome.Blocked);
+                : Solver.Advance(r, s, Solver.Skills[(int)move - 1], out next, replay: decision.FromRaphael);
+            if (!valid || !Completion.Allowed(r, next, decision.FinishStall ? 0 : input.Minimum)) return End(TrialOutcome.Blocked);
             if (move == Eye) next.Q = recipe.Stats.Target;
             waits = Expert.CountWaits(s, next, waits);
-            tail = plan.Moves[1..];
+            tail = decision.Tail;
             next.MiracleActive = remainingMs > 0;
             next.Condition = Draw(input.Rates[next.MiracleActive ? 1 : 0][c], random);
             s = next;

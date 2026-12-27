@@ -366,11 +366,20 @@ readonly struct ExpertRisk(int minimum)
         if (s.Step == 1)
             return Apply(r, s, Reflect, 0, out var open, out _) ? new([Reflect], open, Recheck: true) : safe;
 
+        // The rollout pool depends on the incumbent move, not its later suffix.
+        // Reapply the cached choice against this attempt's actual fallback plan.
+        var memo = SimulationBatch.Active?.ExpertPicks;
+        var key = (r, s, minimum, waits, original, tuning, odds, rerolls);
+        if (memo != null && memo.TryGet(key, out var cached)) return Select(r, s, safe, cached);
         bool expanded = tuning != Classic;
         bool close = s.Cp <= (expanded ? 150 : 155) || s.Q >= minimum - 26 * r.BaseQ;
         var ending = expanded && close && s.IQ >= 7 && s.Q >= minimum - 34 * r.BaseQ
             ? new ExpertClose(r, minimum, odds, rerolls, token).Find(s, waits) : default;
-        if (ending.Pass >= 1 - 1e-9) return Select(r, s, safe, ending.Move);
+        if (ending.Pass >= 1 - 1e-9)
+        {
+            memo?.Store(key, ending.Move);
+            return Select(r, s, safe, ending.Move);
+        }
 
         // Three offline-tunable profiles adjust evidence thresholds and the
         // value of holding a paid reroll for a more useful condition.
@@ -449,6 +458,7 @@ readonly struct ExpertRisk(int minimum)
             // that does not materially change the chance of finishing.
             return Solver.Forecast(r, s, token) is { Moves.Length: > 1 } backup ? backup : null;
         }
+        memo?.Store(key, pick);
         return Select(r, s, safe, pick);
     }
 

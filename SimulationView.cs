@@ -6,7 +6,8 @@ namespace CraftPivot;
 
 public sealed unsafe partial class Plugin
 {
-    private bool simulationOpen;
+    private readonly SimulationEngine simulationEngine = new();
+    private bool simulationOpen, simulationReused;
     private readonly SimulationQuality simulationQuality = new();
     private int simulationCount = 100;
     private SimulationInput? simulated;
@@ -74,19 +75,29 @@ public sealed unsafe partial class Plugin
             config.TimingMode, config.IntervalMs, count, Random.Shared.Next(int.MaxValue - Simulation.MaxCount), config.EndCraftIfStalled);
     }
 
-    private void StartSimulation(int? count = null)
+    private void StartSimulation(int? count = null, bool fresh = false)
     {
         if (Simulating) return;
         try
         {
             var input = CaptureSimulation(count ?? simulationCount);
             simulationCancel?.Dispose();
+            simulationCancel = null;
+            simulationError = null;
+            simulationReused = false;
+            if (!fresh && simulationEngine.Repeat(input, out var previousInput, out var previousTotals))
+            {
+                simulationReused = true;
+                simulated = previousInput;
+                totals = previousTotals;
+                simulationTask = Task.CompletedTask;
+                return;
+            }
             simulationCancel = new();
             var token = simulationCancel.Token;
-            simulationError = null;
             simulated = input;
             totals = new();
-            simulationTask = Task.Run(() => Simulation.Run(input, t => Volatile.Write(ref totals, t), token), token);
+            simulationTask = Task.Run(() => Simulation.Run(input, t => Volatile.Write(ref totals, t), token, simulationEngine), token);
         }
         catch (Exception e) { simulationError = e.Message; }
     }
@@ -138,7 +149,9 @@ public sealed unsafe partial class Plugin
         if (running)
         {
             if (Button("Cancel simulation")) simulationCancel?.Cancel();
-            if (simulationCancel?.IsCancellationRequested == true) { ImGui.SameLine(); ImGui.TextDisabled("Stopping..."); }
+            string statusText = simulationCancel?.IsCancellationRequested == true ? "Stopping..." : "Balanced";
+            Right(ImGui.CalcTextSize(statusText).X);
+            ImGui.TextDisabled(statusText);
         }
         else
         {
@@ -157,7 +170,8 @@ public sealed unsafe partial class Plugin
                 ImGui.SameLine();
                 bool valid = simulationCount is >= 1 and <= Simulation.MaxCount;
                 ImGui.BeginDisabled(!valid || !ready);
-                if (Button("Run simulation") && valid && ready) StartSimulation();
+                if (Button("Run simulation") && valid && ready) StartSimulation(fresh: ImGui.GetIO().KeyShift);
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Balanced adjusts worker count to CPU load. Hold Shift to run fresh trials.");
                 ImGui.EndDisabled();
                 if (!valid) ImGui.TextColored(Bad, $"Enter 1 to {Simulation.MaxCount:N0} crafts.");
                 if (saved is { Stats: var stats })
@@ -177,7 +191,9 @@ public sealed unsafe partial class Plugin
         Divider();
         ImGui.TextWrapped(input.Recipe.Name);
         string status = Simulating ? "Simulating" : result.Done == input.Count ? "Complete" : "Partial results";
+        if (simulationReused) status = "Cached";
         Pair(status, $"{result.Done:N0} / {input.Count:N0}", Gold, Ink);
+        if (simulationReused) ImGui.TextDisabled("Shift-click Run simulation for a fresh sample.");
         Bar(result.Done, input.Count);
         if (result.Done == 0) return;
         double n = result.Done;

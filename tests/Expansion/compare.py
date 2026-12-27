@@ -147,7 +147,11 @@ def main():
         folder.mkdir(parents=True)
         for file in ("Program.cs","Expansion.csproj"):
             shutil.copyfile(HERE/file,folder/file)
-        for name in re.findall(r"\.\./\.\./(\w+\.cs)", (folder/"Expansion.csproj").read_text()):
+        # Older revisions contain the entire simulation in Simulation.cs.
+        previous_files = set(git("ls-tree", "--name-only", revision).decode().splitlines())
+        for name in set(re.findall(r"\.\./\.\./(\w+\.cs)", (folder/"Expansion.csproj").read_text())):
+            if name == "SimulationEngine.cs" and name not in previous_files:
+                continue
             (Path(temp)/name).write_bytes(git("show",revision+":"+name))
         for label, dll in zip(("previous","current","artisan"),
                               (build(folder,True),runner,args.artisan.resolve() if args.artisan else None)):

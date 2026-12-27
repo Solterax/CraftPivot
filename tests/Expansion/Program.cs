@@ -77,9 +77,14 @@ foreach (var x in JsonSerializer.Deserialize<Profile[]>(File.ReadAllText(source)
     var input = new SimulationInput(recipe, x.Minimum, x.Minimum, x.Flags, x.Rates, null, false, true, 5,
         x.Miracles, x.Steady, 0, 0, count, seed);
     var lines = new string[count];
+#if SCAN
+    Simulation.Run(input, _ => { }, default, observe: (i, t) =>
+    {
+#else
     Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i =>
     {
         var t = Simulation.Attempt(input, seed + i);
+#endif
         lines[i] = $"{x.Id},{seed+i},{t.Outcome},{t.Quality},{t.Steps},{t.Heart+t.Quick+t.Rerolls},{t.Miracles},{t.Steady}";
     });
     foreach (var line in lines)

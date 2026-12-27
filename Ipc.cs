@@ -62,7 +62,7 @@ public sealed unsafe partial class Plugin
             Command("StartSimulation", (id, count) =>
             {
                 if (count is < 1 or > Simulation.MaxCount || Simulating || !Selected(id)) return false;
-                StartSimulation(count);
+                StartSimulation(count, fresh: true);
                 return simulationError == null;
             });
             Query("CancelSimulation", () =>

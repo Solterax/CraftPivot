@@ -23,6 +23,7 @@ static class Lookahead
         if (!double.IsFinite(immediate) || !double.IsFinite(later)) return plan;
         // Charge a small margin for time and CP. Recheck after the actual roll.
         var pick = later > immediate + r.BaseQ * .05 ? delayed : direct;
+        if (SimulationBatch.Active != null) return pick;
         return pick with { Alternative = $"Estimated quality    Act {immediate:F0}    Observe {later:F0}" };
 
         double Expected(Move[] path)
