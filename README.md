@@ -80,9 +80,11 @@ Game locks and confirmation always apply. Longer waits can reduce Material Mirac
 
 ## Simulate a recipe
 
-Select the recipe with its crafting job equipped. Click **Simulate** beside **Start Auto with each craft**, enter 1–50,000 attempts and click **Run simulation**.
+Equip each crafting job briefly to save its stats. Craft Pivot records each job separately for the current character, including when you log in or reload the plugin. After gear, level or buff changes, it waits for stable readings before updating that job. The snapshot includes level, craftsmanship, control, maximum CP, tool bonus, Manipulation and specialist status.
 
-Each trial uses current stats, active buffs, the starting quality from the Raphael tab (zero by default), available delineations and permitted duty charges. Activate food and medicine first to include their effects. The simulator checks a matching Raphael rotation when enabled.
+Select a recipe, click **Simulate** beside **Start Auto with each craft**, enter 1 to 50,000 attempts and click **Run simulation**. The simulator uses the recipe job's last snapshot even if another job is equipped. Check the displayed values and capture time. Food and medicine active at capture are already included. Re-equip the job to refresh older values.
+
+Each run keeps those stats fixed and uses the starting quality from the Raphael tab (zero by default), available delineations and permitted duty charges. The simulator checks a matching Raphael rotation when enabled. Live crafting uses current stats.
 
 | Metric | How to read it |
 | --- | --- |

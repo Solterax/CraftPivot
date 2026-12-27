@@ -36,14 +36,17 @@ public sealed unsafe partial class Plugin
     private RecipeStats Stats(Recipe recipe, RecipeLevelTable table, int level, uint job, PlayerState* ps,
         InventoryManager* inv, int maxCp, int goal, int target, int durability)
     {
-        int Base(int stat, int div, int add, int mod) => RecipeRules.BaseGain(stat, div, add, mod, level, table.ClassJobLevel);
-
         var tool = inv == null ? null : inv->GetInventorySlot(InventoryType.EquippedItems, 0);
-        bool enhanced = tool != null && EnhancedTool(tool->ItemId);
-        return new RecipeStats(level, Base(ps->Attributes[70], table.ProgressDivider, 2, table.ProgressModifier),
-            Base(ps->Attributes[71], table.QualityDivider, 35, table.QualityModifier), goal, target, durability,
-            maxCp, enhanced, QuestManager.IsQuestComplete(Quests[job - 8]), level >= table.ClassJobLevel + 10 && !recipe.IsExpert && recipe.Number != 0);
+        uint toolId = tool == null ? 0 : tool->ItemId;
+        return RecipeValues(new(job, level, ps->Attributes[70], ps->Attributes[71], maxCp, toolId,
+            EnhancedTool(toolId), QuestManager.IsQuestComplete(Quests[job - 8]), false), recipe, table, goal, target, durability);
     }
+
+    private static RecipeStats RecipeValues(CrafterStats stats, Recipe recipe, RecipeLevelTable table,
+        int goal, int quality, int durability) => stats.ForRecipe(table.ClassJobLevel, table.ProgressDivider,
+            table.ProgressModifier, table.QualityDivider, table.QualityModifier, goal, quality, durability,
+            recipe.IsExpert, recipe.Number == 0);
+
 
     private readonly RaphaelCache rotationCache;
     private readonly record struct Loadout(uint Job, int Level, int Craftsmanship, int Control, int Cp, uint Tool, int Quality, bool Reliable);
@@ -133,16 +136,14 @@ public sealed unsafe partial class Plugin
         BeginGeneration();
     }
 
-    private MacroInput ReadRecipeInput(out int flags, out int minimum)
+    private MacroInput ReadRecipeInput(out int flags, out int minimum, CrafterStats? saved = null)
     {
-        var player = objects.LocalPlayer;
-        var ps = PlayerState.Instance();
-        uint job = player?.ClassJob.RowId ?? 0;
+        var stats = saved ?? EquippedCrafter();
         uint id = CurrentRecipe;
-        if (player == null || ps == null || job is < 8 or > 15 ||
-            !data.GetExcelSheet<Recipe>().TryGetRow(id, out var recipe) || recipe.CraftType.RowId + 8 != job)
+        if (!stats.Valid || !data.GetExcelSheet<Recipe>().TryGetRow(id, out var recipe) ||
+            recipe.CraftType.RowId + 8 != stats.Job)
             throw new InvalidOperationException("Equip the crafting job for this recipe first.");
-        int level = player.Level;
+        int level = stats.Level;
         var table = RecipeTable(recipe, level);
         if (!ConditionBook.Supported(table.ConditionsFlag))
             throw new InvalidOperationException("This recipe includes a new condition that needs a solver update.");
@@ -151,12 +152,12 @@ public sealed unsafe partial class Plugin
         int durability = recipe.RecipeLevelTable.Value.Durability * recipe.DurabilityFactor / 100;
         if (goal <= 0 || durability <= 0 || table.ProgressDivider == 0 || table.QualityDivider == 0)
             throw new InvalidOperationException("Recipe stats unavailable.");
-        var r = Stats(recipe, table, level, job, ps, InventoryManager.Instance(), (int)player.MaxCp, goal, quality, durability);
+        var r = RecipeValues(stats, recipe, table, goal, quality, durability);
         int initial = tracking?.Start.Q ?? Math.Clamp(editRecipe == id ? startingQuality : 0, 0, quality);
         string name = recipe.ItemResult.Value.Name.ToString();
         flags = table.ConditionsFlag;
         minimum = (int)recipe.RequiredQuality;
-        return new(id, name, r, table.RowId, table.ClassJobLevel, recipe.IsExpert, ps->Attributes[70], ps->Attributes[71], initial);
+        return new(id, name, r, table.RowId, table.ClassJobLevel, recipe.IsExpert, stats.Craftsmanship, stats.Control, initial);
     }
 
     private void BeginGeneration(bool refresh = false)

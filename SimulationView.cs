@@ -34,7 +34,9 @@ public sealed unsafe partial class Plugin
     {
         if (context.Selection is not { } preview || context.Live)
             throw new InvalidOperationException("Select a recipe in the crafting log before starting a simulation.");
-        var input = ReadRecipeInput(out int flags, out int minimum);
+        var saved = SimulationStats(preview.Job) ?? throw new InvalidOperationException(
+            "Equip this recipe's crafting job and wait a moment for its stats to be saved.");
+        var input = ReadRecipeInput(out int flags, out int minimum, saved.Stats);
         var r = input.Stats;
         if (r.BaseP <= 0 || r.BaseQ <= 0 || r.MaxCp <= 0)
             throw new InvalidOperationException("Crafting stats are unavailable.");
@@ -47,8 +49,7 @@ public sealed unsafe partial class Plugin
         var rates = Enumerable.Range(0, 5).Select(m => ConditionBook.All.Select(c =>
             history.Read(row, m, (int)c, false, config.Learn).Used).ToArray()).ToArray();
         var inv = InventoryManager.Instance();
-        var soul = inv == null ? null : inv->GetInventorySlot(InventoryType.EquippedItems, 13);
-        bool specialist = config.Delineations && Solver.Unlocked(Move.CarefulObservation, r.Level) && soul != null && soul->ItemId != 0;
+        bool specialist = config.Delineations && Solver.Unlocked(Move.CarefulObservation, r.Level) && saved.Stats.Specialist && inv != null;
         int stock = specialist ? Math.Min(5, inv->GetInventoryItemCount(28724)) : 0;
         var duty = preview.Cosmic && r.Level >= 90 ? mission : default;
         var available = duty.Usable(input.Id, config.Miracle, config.Steady);
@@ -93,11 +94,18 @@ public sealed unsafe partial class Plugin
                 ImGui.InputInt("Crafts", ref simulationCount);
                 ImGui.SameLine();
                 bool valid = simulationCount is >= 1 and <= Simulation.MaxCount;
-                ImGui.BeginDisabled(!valid);
-                if (Button("Run simulation") && valid) StartSimulation();
+                var saved = SimulationStats(preview.Job);
+                ImGui.BeginDisabled(!valid || saved == null);
+                if (Button("Run simulation") && valid && saved != null) StartSimulation();
                 ImGui.EndDisabled();
                 if (!valid) ImGui.TextColored(Bad, $"Enter 1 to {Simulation.MaxCount:N0} crafts.");
-                ImGui.TextDisabled("Uses current stats and active buffs. No items are spent.");
+                if (saved is { Stats: var stats })
+                {
+                    Pair($"Lv. {stats.Level}  ·  Craftsmanship / Control / CP", $"{stats.Craftsmanship} / {stats.Control} / {stats.MaxCp}", Ink, Muted);
+                    ImGui.TextDisabled($"Saved {saved.CapturedUtc.ToLocalTime():g}  ·  Includes buffs at capture");
+                    if (ImGui.IsItemHovered()) ImGui.SetTooltip("Equip this job to refresh its stats. Simulations spend no items.");
+                }
+                else ImGui.TextWrapped("Equip this recipe's crafting job briefly to save its stats.");
             }
             else ImGui.TextWrapped("Select a recipe in the crafting log to simulate it.");
         }

@@ -16,6 +16,7 @@ namespace CraftPivot;
 public class Config : IPluginConfiguration
 {
     public int Version { get; set; } = 1;
+    public Dictionary<ulong, Dictionary<uint, JobSnapshot>> CrafterJobs { get; set; } = new();
     public bool UseSupplies, AutoOnStart;
     public bool ExtractMateria, RepairGear, RepairAtMender;
     public int RepairBelow = 30;
@@ -77,11 +78,14 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     private static readonly uint[] Quests = [67979, 68153, 68132, 68137, 68147, 67969, 67974, 68142];
 
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, IGameGui gui, IObjectTable objects,
-        IDataManager data, IPluginLog log, ICondition conditions, IFramework framework, IAddonLifecycle lifecycle, IClientState clientState, IChatGui chat)
+        IDataManager data, IPluginLog log, ICondition conditions, IFramework framework, IAddonLifecycle lifecycle, IClientState clientState, IChatGui chat, IPlayerState playerState)
     {
         this.clientState = clientState; this.chat = chat;
         this.conditions = conditions; this.pi = pi; this.commands = commands; this.gui = gui; this.objects = objects; this.data = data; this.log = log;
         config = pi.GetPluginConfig() as Config ?? new();
+        this.framework = framework;
+        this.playerState = playerState;
+        crafters = new(config.CrafterJobs);
         book = new(config.History);
         savedTheme = new(config.ThemeColours);
         activity = new(pi.GetPluginConfigDirectory());
@@ -92,11 +96,13 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         pi.UiBuilder.OpenMainUi += Open;
         this.lifecycle = lifecycle;
         RegisterSynthesisButtons();
+        framework.Update += SampleCrafter;
         pi.UiBuilder.Draw += Draw;
     }
     private void Open() { settings = true; context.Dismissed = false; nextCollapsed = false; }
     public void Dispose()
     {
+        framework.Update -= SampleCrafter;
         StopMaintenance();
         RemoveSynthesisButtons();
         UnregisterIpc();

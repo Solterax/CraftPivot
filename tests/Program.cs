@@ -139,6 +139,7 @@ ConditionChecks.Run(Check);
 ExpansionChecks.Run(Check);
 ActivityChecks.Run(Check);
 ContextChecks.Run(Check);
+SnapshotChecks.Run(Check);
 PreparationChecks.Run(Check);
 ReliableChecks.Run(Check);
 CacheChecks.Run(Check);
