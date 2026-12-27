@@ -141,6 +141,24 @@ ActivityChecks.Run(Check);
 ContextChecks.Run(Check);
 SnapshotChecks.Run(Check);
 SimulationEngineChecks.Run(Check);
+{
+    var forecastRecipe = r with { Goal = 450, Target = 1000 };
+    var initial = new State(4, 0, 100, 50, 350, Good);
+    Check(new ExpertRisk(0).Apply(forecastRecipe, initial, Hasty, 0, out var hit, out _), "forecast Hasty hit");
+    var risky = new Plan([Hasty], hit, Recheck: true);
+    var estimate = FinishForecast.Estimate(forecastRecipe, initial, risky, default);
+    Check(estimate is { Actions: > 1 } && estimate.Value.Quality > hit.Q, "forecast beyond one risky move");
+    var complete = new Plan([Basic], hit with { P = forecastRecipe.Goal });
+    Check(FinishForecast.Estimate(forecastRecipe, initial, complete, default) == new FinishForecast(hit.Q, 1),
+        "complete forecast includes final action");
+    Check(FinishForecast.Estimate(forecastRecipe, initial, complete with { ProgressReserve = true }, default)
+        is { Actions: > 1 }, "progress reserve replans from its first action");
+    Check(FinishForecast.Estimate(forecastRecipe, initial, risky with { End = hit with { D = 0 } }, default) == null,
+        "an unfinished action is never reported as a finish");
+    foreach (var m in new[] { Miracle, CarefulObservation })
+        Check(FinishForecast.Estimate(forecastRecipe, initial, new Plan([m], initial), default) is { Actions: > 1 },
+            "forecast beyond a condition change");
+}
 PreparationChecks.Run(Check);
 ReliableChecks.Run(Check);
 CacheChecks.Run(Check);

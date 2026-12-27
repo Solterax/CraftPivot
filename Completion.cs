@@ -57,3 +57,34 @@ static class Completion
         return plan is { Moves.Length: > 1 } && plan.End.P >= r.Goal ? plan : null;
     }
 }
+
+// Display only. Never feed an assumed successful action back into the live solver.
+internal readonly record struct FinishForecast(int Quality, int Actions)
+{
+    internal static bool Complete(RecipeStats r, Plan plan) =>
+        !plan.ProgressReserve && plan.End.P >= r.Goal;
+
+    internal static FinishForecast? Estimate(RecipeStats r, State start, Plan plan, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (Complete(r, plan)) return new(plan.End.Q, plan.Moves.Length);
+        var after = plan.End;
+        int prefix = plan.Moves.Length;
+        if (plan.ProgressReserve)
+        {
+            // The rest of the reserve only proves progress, ignoring quality.
+            if (!Solver.Advance(r, start, Solver.Skills[(int)plan.Moves[0] - 1], out after)) return null;
+            prefix = 1;
+        }
+        else if (plan.Moves[^1] == Move.Miracle)
+            after = after with { Condition = Condition.Normal, Combo = Move.None, MiracleActive = true,
+                DutyUsed = true, Miracles = Math.Max(0, after.Miracles - 1) };
+        else if (plan.Moves[^1] == Move.CarefulObservation)
+            after = after with { Condition = Condition.Normal, Combo = Move.None };
+
+        if (after.P >= r.Goal) return new(after.Q, prefix);
+        if (after.D <= 0) return null;
+        var tail = Solver.Forecast(r, after, token) ?? Solver.ProgressRoute(r, after, 0, token);
+        return tail != null && tail.End.P >= r.Goal ? new(tail.End.Q, prefix + tail.Moves.Length) : null;
+    }
+}

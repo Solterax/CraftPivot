@@ -69,6 +69,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     private (RecipeStats R, State S)? snapshot;
     private CancellationTokenSource? cancel;
     private Task<Plan?>? pending;
+    private Task<FinishForecast?>? finishEstimate;
+    private int maximumQuality;
     private long nextRead, changed;
     private Move[]? previous;
     private int previousStep;
@@ -125,6 +127,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         cancel?.Dispose();
         cancel = null;
         pending = null;
+        finishEstimate = null;
         snapshot = null;
     }
 
@@ -207,6 +210,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         int quality = (int)((long)table.Quality * recipe.QualityFactor / 100);
         int durability = recipe.RecipeLevelTable.Value.Durability * recipe.DurabilityFactor / 100;
         if (goal <= 0 || durability <= 0 || table.ProgressDivider == 0 || table.QualityDivider == 0) return null;
+        maximumQuality = quality;
         requiredQuality = (int)recipe.RequiredQuality;
         bool isTrial = v[1].Type == FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.Bool && v[1].Byte == 1;
         if (preparation is { } batch && !batch.MatchesMode(isTrial)) StopCrafting();
@@ -337,6 +341,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                     var expertState = input.S with { Special = input.S.Special with { Observations = Math.Max(1, 3 - observationsUsed) } };
                     int tuning = config.ExperimentalExpertSearch ? 0 : ExpertRisk.Classic;
                     var measure = measurement = new Measurement();
+                    finishEstimate = null;
                     pending = Task.Run(() =>
                     {
                         long start = System.Diagnostics.Stopwatch.GetTimestamp();

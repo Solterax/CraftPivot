@@ -289,6 +289,7 @@ public sealed partial class Plugin
         if (context.Live)
         {
             if (snapshot is { } craft) Forecast(craft.R, craft.S);
+            else Pair("Forecasted finish", "Reading synthesis...", Muted, Muted);
             if (ImGui.TreeNode("Projected rotation"))
             {
                 ImGui.TextDisabled(pending is { IsCompletedSuccessfully: true, Result.ProgressReserve: true } ? "Progress reserve only. Replans each step." : "Unknown steps assume Normal.");
@@ -436,11 +437,40 @@ public sealed partial class Plugin
         ImGui.SetTooltip(reason);
     }
 
+    private void DrawFinishForecast(RecipeStats r, State s, Plan? plan)
+    {
+        FinishForecast? finish = null;
+        bool calculating = pending == null || !pending.IsCompleted;
+        if (plan != null && FinishForecast.Complete(r, plan))
+            finish = new(plan.End.Q, plan.Moves.Length);
+        else if (plan != null && cancel != null)
+        {
+            // Only search when Details is visible. The live action never waits for this.
+            var token = cancel.Token;
+            finishEstimate ??= Task.Run(() => FinishForecast.Estimate(r, s, plan, token), token);
+            calculating = !finishEstimate.IsCompleted;
+            if (finishEstimate.IsCompletedSuccessfully) finish = finishEstimate.Result;
+            else if (finishEstimate.IsFaulted) _ = finishEstimate.Exception;
+        }
+        if (finish is not { } result)
+        {
+            Pair("Forecasted finish", calculating ? "Calculating..." : "No finish found", Muted, Muted);
+            return;
+        }
+        int quality = Math.Min(result.Quality, maximumQuality);
+        string actions = result.Actions == 1 ? "1 action" : $"{result.Actions} actions";
+        string value = r.Target > 0 ? $"{quality:N0} quality   ·   {actions}" : actions;
+        Pair("Forecasted finish", value, Ink, quality >= r.Target ? Good : quality < requiredQuality ? Bad : Gold);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Estimated final quality and remaining actions, including the next action. Assumes success and Normal for unknown conditions.");
+    }
+
     private void Forecast(RecipeStats r, State s)
     {
         if (currentOdds is { } odds) Pair("Next condition", $"Good {odds[1]:P1}   ·   Excellent {odds[2]:P1}", Muted, Muted);
         else ImGui.TextDisabled("Next condition   ·   Recalculating...");
         var plan = pending is { IsCompletedSuccessfully: true } ? pending.Result : null;
+        DrawFinishForecast(r, s, plan);
         if (plan != null)
         {
             if (plan.FromRaphael) ImGui.TextColored(Good, "Raphael   ·   Target guaranteed in simulation");
@@ -452,7 +482,6 @@ public sealed partial class Plugin
             else if (next is Move.Miracle or Move.CarefulObservation) ImGui.TextDisabled("Recheck after the condition changes.");
             else if (plan.Moves[^1] == Move.Miracle) ImGui.TextDisabled("Preview ends at Material Miracle.");
             else if (plan.ProgressReserve) ImGui.TextDisabled("Progress reserved. Rechecking quality each step.");
-            else if (r.Target > 0) Pair($"Forecast   {Math.Min(plan.End.Q, r.Target):N0} quality", $"{plan.Moves.Length} actions", plan.End.Q >= r.Target ? Good : Bad, Muted);
             if (!plan.ProgressReserve && plan.End.P >= r.Goal && plan.End.Q < r.Target)
             {
                 if (plan.End.Q < requiredQuality) ImGui.TextColored(Bad, "Below the recipe minimum.");
