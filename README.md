@@ -84,7 +84,7 @@ Open **Details** during synthesis to simulate up to 100 continuations from your 
 
 **Next action success** is the chance for the current move. **Completion chance** counts finishes meeting the recipe minimum. **Maximum quality chance** counts successful finishes reaching the full recipe cap. Both estimates use all samples shown, including failed attempts. Quality and remaining actions average successful finishes only. The count includes the next action and abilities that do not advance the step.
 
-The sample count updates as results arrive. Early estimates can fluctuate and even 100 successes do not guarantee a finish. Changing steps or closing Details cancels the forecast. Auto continues independently.
+The last completed forecast stays visible until all 100 new samples are ready. Hover the sample count to see which step it came from. Condition odds and next-action success update as soon as they are known. Even 100 successes do not guarantee a finish. Changing steps or closing Details cancels the forecast. Auto continues independently.
 
 ## Simulate a recipe
 

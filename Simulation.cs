@@ -76,6 +76,24 @@ internal sealed record FinishForecast(int Done = 0, int Success = 0, int Max = 0
             Quality + trial.Quality, Actions + trial.Steps);
 }
 
+// Presentation state only. It never feeds old values back to the solver.
+internal sealed class ForecastDisplay
+{
+    internal FinishForecast? Finish { get; private set; }
+    internal int Step { get; private set; }
+    internal double? Chance { get; private set; }
+    internal string? Error { get; private set; }
+
+    internal void Update(int step, FinishForecast? sample, double? chance, string? error)
+    {
+        if (chance.HasValue || error != null) Chance = chance;
+        if (error == null && sample?.Done != FinishForecast.Samples) return;
+        Finish = error == null ? sample : null;
+        Step = step;
+        Error = error;
+    }
+}
+
 internal static class Simulation
 {
     internal const int MaxCount = 50000;

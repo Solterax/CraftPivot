@@ -6,6 +6,19 @@ internal static class ForecastChecks
 {
     internal static void Run(Action<bool, string> check)
     {
+        var display = new ForecastDisplay();
+        var full = new FinishForecast(100, 92, 82, 1700000, 400);
+        display.Update(7, full, .5, null);
+        display.Update(8, null, null, null);
+        check(display.Finish == full && display.Chance == .5, "hold last rows between actions");
+        for (int n = 1; n < 100; n++) display.Update(8, new FinishForecast(n), .75, null);
+        check(display.Finish == full && display.Step == 7 && display.Chance == .75,
+            "known chance updates without flickering partial forecast");
+        var next = full with { Success = 95 };
+        display.Update(8, next, .75, null);
+        check(display.Finish == next && display.Step == 8, "replace complete forecast together");
+        display.Update(9, null, null, "No route found");
+        check(display.Finish == null && display.Chance == null && display.Error != null, "real failure clears old forecast");
         var stats = new RecipeStats(100, 332, 346, 11250, 31520, 60, 791, true, true);
         var recipe = new MacroInput(38252, "Crumbling Aqueduct Resin", stats, 776, 100, true, 5953, 5605, 0);
         var book = new ConditionBook([]);

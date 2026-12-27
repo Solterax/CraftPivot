@@ -291,6 +291,11 @@ public sealed partial class Plugin
         if (context.Live)
         {
             if (snapshot is { } craft) Forecast(craft.R, craft.S);
+            else if (forecastTarget is { } target)
+            {
+                DrawConditionOdds();
+                DrawForecastRows(target);
+            }
             else Pair("Forecasted finish", "Reading synthesis...", Muted, Muted);
             if (ImGui.TreeNode("Projected rotation"))
             {
@@ -440,6 +445,17 @@ public sealed partial class Plugin
     }
 
     private bool forecastVisible;
+    private ForecastDisplay? displayedForecast;
+    private int? forecastTarget;
+
+    private void ResetForecastDisplay()
+    {
+        currentOdds = null;
+        displayedForecast = null;
+        forecastTarget = null;
+        StopForecast();
+    }
+
 
     // Each job owns its result slot. A cancelled worker cannot publish into the next step.
     private sealed class LiveProjection
@@ -493,15 +509,28 @@ public sealed partial class Plugin
             if (finishEstimate is { } old && s.MiracleActive && old.Seconds - seconds >= 5) StopForecast();
             finishEstimate ??= StartForecast(r, s, plan, live, cancel.Token);
         }
-        var result = finishEstimate?.Result ?? LiveProjection.Empty;
         bool failed = finishEstimate?.Worker.IsFaulted == true;
         if (failed) _ = finishEstimate!.Worker.Exception;
-        string status = failed ? "Forecast unavailable" :
-            plan == null && pending?.IsCompleted == true ? "No route found" :
-            result.Done == 0 ? "Calculating..." : $"{result.Done} / {FinishForecast.Samples} samples";
+        string? error = failed || pending?.IsFaulted == true ? "Forecast unavailable" :
+            pending is { IsCompletedSuccessfully: true, Result: null } ? "No route found" : null;
+        forecastTarget = r.Target;
+        displayedForecast ??= new();
+        displayedForecast.Update(s.Step, finishEstimate?.Result,
+            plan == null ? null : ExpertRisk.Chance(s, plan.Moves[0]), error);
+        DrawForecastRows(r.Target);
+    }
+
+    private void DrawForecastRows(int target)
+    {
+        if (displayedForecast is not { } display) return;
+        var result = display.Finish ?? LiveProjection.Empty;
+        bool failed = display.Error != null;
+        string status = display.Error ?? (result.Done == 0 ? "Calculating..." :
+            $"{result.Done} / {FinishForecast.Samples} samples");
         Pair("Forecasted finish", status, Ink, failed ? Bad : Muted);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Each sample starts with the suggested action and replans after each result. Chances include all samples. Quality and actions average successful finishes only.");
+            ImGui.SetTooltip((display.Finish != null ? $"Last complete forecast from step {display.Step}.\n" : "") +
+                "Results update after 100 samples. Quality and actions average successful finishes only.");
         bool ready = result.Done > 0 && !failed;
         bool finished = ready && result.Success > 0;
         double quality = finished ? (double)result.Quality / result.Success : 0;
@@ -511,23 +540,28 @@ public sealed partial class Plugin
             double rate = ready ? (double)count / result.Done : 0;
             Pair(label, ready ? $"{rate:P0}" : "...", Muted, ready ? GoalBar.Style(count, result.Done, Colours).Color : Muted);
         }
-        if (r.Target > 0)
+        if (target > 0)
         {
             Pair("Average quality", finished ? $"{quality:N0} / {maximumQuality:N0}" : Empty(), Muted,
-                !finished ? Muted : quality >= r.Target ? Good : quality < requiredQuality ? Bad : Gold);
+                !finished ? Muted : quality >= target ? Good : quality < requiredQuality ? Bad : Gold);
             ChanceRow("Maximum quality chance", result.Max);
         }
         ChanceRow("Completion chance", result.Success);
         Pair("Remaining actions", finished ? $"{(double)result.Actions / result.Success:N1}" : Empty(), Muted, Ink);
-        var chance = plan == null ? 0 : ExpertRisk.Chance(s, plan.Moves[0]);
-        Pair("Next action success", plan == null ? "..." : $"{chance:P0}", Muted,
-            plan == null ? Muted : chance < 1 ? Colours[Tone.Streak] : Good);
+        var chance = display.Chance;
+        Pair("Next action success", chance == null ? "..." : $"{chance:P0}", Muted,
+            chance == null ? Muted : chance < 1 ? Colours[Tone.Streak] : Good);
+    }
+
+    private void DrawConditionOdds()
+    {
+        if (currentOdds is { } odds) Pair("Next condition", $"Good {odds[1]:P1}   ·   Excellent {odds[2]:P1}", Muted, Muted);
+        else Pair("Next condition", "Calculating...", Muted, Muted);
     }
 
     private void Forecast(RecipeStats r, State s)
     {
-        if (currentOdds is { } odds) Pair("Next condition", $"Good {odds[1]:P1}   ·   Excellent {odds[2]:P1}", Muted, Muted);
-        else ImGui.TextDisabled("Next condition   ·   Recalculating...");
+        DrawConditionOdds();
         var plan = pending is { IsCompletedSuccessfully: true } ? pending.Result : null;
         DrawFinishForecast(r, s, plan);
         if (plan != null)

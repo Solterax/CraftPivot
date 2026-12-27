@@ -165,6 +165,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
             FinishComparison();
             book.End();
             live = null;
+            ResetForecastDisplay();
             SaveHistory();
             activity.Close();
             context.Update(player == null ? null : ReadSelection(), false);
@@ -189,6 +190,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
             FinishComparison();
             book.End();
             live = null;
+            ResetForecastDisplay();
             previous = null;
             previousSpecial = null;
             observationsUsed = 0;
@@ -300,7 +302,6 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                     }
                     if (current == null) previous = null;
                     if (current == null && !transitioning) book.End();
-                    currentOdds = null;
                     Stop();
                     snapshot = current;
                     changed = now;
