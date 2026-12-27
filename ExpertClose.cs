@@ -19,11 +19,20 @@ sealed class ExpertClose(RecipeStats r, int minimum, double[][] odds, double[][]
         }
     }
 
-    private readonly Dictionary<State, Choice> memo = new();
+    [ThreadStatic] private static Dictionary<State, Choice>? spare;
+    private Dictionary<State, Choice> memo = null!;
     private static readonly Move[] Extras = [Precise, Prep, Advanced, Prudent, Touch, Finesse, Tricks, HeartAndSoul];
     private static readonly Move[] Buffs = [Perfection, Strides, Innovation, QuickInnovation, Observe, CarefulObservation];
 
     internal Choice Find(State s, int waits)
+    {
+        memo = spare ?? new();
+        spare = null;
+        try { return Search(s, waits); }
+        finally { memo.Clear(); spare = memo; }
+    }
+
+    private Choice Search(State s, int waits)
     {
         if (s.IQ < 7 || s.Cp > 150 || s.Q >= minimum || s.Appraisal > 0 ||
             ExpertRisk.FinishCost(r, s).Move == None) return default;

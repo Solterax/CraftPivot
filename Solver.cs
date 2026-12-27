@@ -181,7 +181,7 @@ static class Solver
     }
 
     // Only the active search owns this workspace. Do not retain oversized node graphs.
-    private static Workspace? idle;
+    private static readonly System.Collections.Concurrent.ConcurrentStack<Workspace> Idle = new();
     private sealed class Workspace
     {
         public readonly Skill[] Choices = new Skill[Skills.Length];
@@ -301,9 +301,10 @@ static class Solver
         // Keep Heart, condition, charges, and every other action-affecting field in the key.
         var key = (r, State: start with { Special = default }, rescue, hold);
         var memo = batch.Engine.Searches;
-        if (!memo.TryGet(key, out var plan))
+        if (!memo.Claim(key, token, out var plan))
         {
-            plan = Find(r, key.State, token, rescue, hold);
+            try { plan = Find(r, key.State, token, rescue, hold); }
+            catch { memo.Abort(key); throw; }
             memo.Store(key, plan);
         }
         return plan == null || start.Special == default ? plan :
@@ -312,12 +313,12 @@ static class Solver
 
     private static Plan? Find(RecipeStats r, State start, CancellationToken token, bool rescue, bool hold)
     {
-        var workspace = Interlocked.Exchange(ref idle, null) ?? new Workspace();
+        if (!Idle.TryPop(out var workspace)) workspace = new Workspace();
         try { return SearchCore(workspace, r, start, token, rescue, hold); }
         finally
         {
             workspace.Clear();
-            if (workspace.Seen.EnsureCapacity(0) <= 4096) Interlocked.CompareExchange(ref idle, workspace, null);
+            if (workspace.Seen.EnsureCapacity(0) <= 16384 && Idle.Count < 6) Idle.Push(workspace);
         }
     }
 
@@ -352,8 +353,13 @@ static class Solver
             token.ThrowIfCancellationRequested();
             seen.Clear();
             foreach (var parent in frontier)
+            {
+                // Rule out unaffordable moves before copying a full search state.
+                // Pliant halves cost, and combos can lower Standard/Advanced to 18.
+                int budget = parent.S.Cp * (parent.S.Condition == Condition.Pliant ? 2 : 1);
                 foreach (ref readonly var a in choices)
                 {
+                    if (a.Cp > budget && (budget < 18 || a.Id is not (Move.Standard or Move.Advanced))) continue;
                     if (hold && depth == 1 && a.Id == Move.Blessing) continue;
                     if (rescue && parent.S.Q >= r.Target && (a.Quality > 0 || a.Id is Move.Innovation or Move.Strides or Move.Eye)) continue;
                     if (!Advance(r, parent.S, a, out var s)) continue;
@@ -372,6 +378,7 @@ static class Solver
                     var child = band.Count >= 24 ? band.Dequeue() : workspace.Rent();
                     band.Enqueue(child.Set(s, parent, a.Id, rank), rank);
                 }
+            }
             if (best != null && best.S.Q >= r.Target) break;
             frontier.Clear();
             foreach (var band in bands)

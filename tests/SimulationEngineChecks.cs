@@ -19,6 +19,28 @@ internal static class SimulationEngineChecks
         for (int i = 0; i < 10; i++) memo.Store(i * 32, i);
         check(!memo.TryGet(0, out _) && memo.TryGet(9 * 32, out int recent) && recent == 9,
             "full stripes retire old entries and accept new ones");
+        check(!memo.Claim(5, default, out _), "first caller reserves work");
+        var waiting = Task.Run(() => memo.Claim(5, default, out int shared) && shared == 99);
+        bool joined = SpinWait.SpinUntil(() => memo.Counts().Waits > 0, 5000);
+        memo.Store(5, 99);
+        check(joined && waiting.Wait(5000) && waiting.Result, "concurrent miss shares one computation");
+        memo.Claim(7, default, out _);
+        memo.Abort(7);
+        using var timeout = new CancellationTokenSource(5000);
+        check(!memo.Claim(7, timeout.Token, out _), "failed computation releases claim");
+        memo.Abort(7);
+        double[] row = [.32, .12, 0, 0, .15, .10, 0, .12, .14, 0, .05];
+        var table = new ConditionSampler(row);
+        Condition Direct(double roll)
+        {
+            foreach (var c in ConditionBook.All)
+                if ((roll -= row[(int)c]) < 0) return c;
+            return Condition.Normal;
+        }
+        var rolls = Enumerable.Range(0, 4096).Select(i => i / 4096d)
+            .Concat(Enumerable.Range(1, row.Length).Select(i => row.Take(i).Sum())
+                .SelectMany(x => new[] { x, Math.BitDecrement(x), Math.BitIncrement(x) }).Where(x => x < 1));
+        check(rolls.All(x => table.Draw(x) == Direct(x)), "exact sampling including boundaries and no Pliant");
         var engine = new SimulationEngine();
         var r = new RecipeStats(100, 315, 305, 300, 2400, 40, 500, true, true);
         var batch = new SimulationBatch(engine);
@@ -38,6 +60,13 @@ internal static class SimulationEngineChecks
         double[][][] rates = [[[1.0]]];
         var input = new SimulationInput(recipe, 2400, 0, 15, rates, new(recipe, [Basic]), false, false,
             0, 0, 0, 0, 0, 8, 356);
+        var sharedBatch = engine.Batch(input);
+        check(sharedBatch == engine.Batch(input with { Stock = 5, SpecialistEnabled = true, Seed = 1234 }) &&
+            sharedBatch != engine.Batch(input with { Charges = 1 }), "share across profiles but isolate duty changes");
+        var before = engine.Batch(input);
+        rates[0][0][0] = .25;
+        check(before != engine.Batch(input), "mutated probability table invalidates decisions");
+        rates[0][0][0] = 1;
         var totals = new TrialTotals(8, 8);
         engine.Remember(input, totals with { Done = 7 });
         bool Hit(SimulationInput request) => engine.Repeat(request, out var saved, out var result) &&

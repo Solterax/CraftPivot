@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup><Compile Remove="Batch/**/*.cs;IpcSmoke/**/*.cs;Expansion/**/*.cs" /><Compile Include="../../CrafterSnapshots.cs;../../Simulation.cs;../../SimulationEngine.cs;../../Solver.cs;../../Expert.cs;../../ExpertClose.cs;../../ExpertRisk.cs;../../ExpertFinish.cs;../../Preparation.cs;../../Raphael.cs;../../RaphaelCache.cs;../../ReliableRotation.cs;../../Completion.cs;../../Resin.cs;../../AutoGate.cs;../../CraftContext.cs;../../Conditions.cs;../../Lookahead.cs;../../Specialist.cs;../../Activity.cs;../../GoalBar.cs;../../Theme.cs;../../SharedTheme.cs" /></ItemGroup>
+</Project>

@@ -1,0 +1,7 @@
+# Level 100 benchmark
+
+Build with `dotnet build tests/Batch/Batch.csproj -c Release`. Use a dedicated run directory containing `unique.json`, an array of the level 100 Profile records defined in Program.cs. Each recipe needs a unique ID, zero starting quality and condition tables. Copy a previous completed run's `history.json` into a fresh directory to guide scheduling and time estimates.
+
+Run `python path/to/tests/Batch/run.py my-run --local --prepare` to create the local dashboard. Repeat without `--prepare` to start or resume. The default is 10,000 attempts per profile from seed 91400000. Use `--count`, `--seed` and `--workers` to override. Both specialist and non-specialist profiles use the supplied recipe stats, fastest actions and duty budgets. The specialist has up to five delineations. The shared hosted dashboard requires the benchmark host's configured publisher and a unique slug. Omit `--local` on that host to enable it.
+
+Each atomic checkpoint records contiguous 250-craft ranges or the final partial range. A failed worker restarts up to twice. Restart the launcher manually after a shutdown using the same build and arguments. Run a different build or sample in a new directory. Completed totals go into `done`. The time estimate uses measured profile costs, then history, then difficulty calibrated against completed work. CPU time sums worker process time across cores. Heap size is a point sample of managed memory. A cache hit counts as one avoided lookup computation, regardless of its cost.

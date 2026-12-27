@@ -237,8 +237,16 @@ readonly struct ExpertRisk(int minimum)
     }
 
     private readonly record struct Result(bool Pass, bool Cap, int Items, int Actions, int Quality);
+    // Each nominee has at most two distinct first transitions across all policies.
+    private struct Transition
+    {
+        internal State Next;
+        internal bool Ready, Valid, Appraisal;
+    }
+
     private Result Sim(RecipeStats r, State start, Move first, double[][] odds, double[][] rerolls,
-        ReadOnlySpan<double> rolls, int waits, Strategy policy)
+        ReadOnlySpan<double> rolls, int waits, Strategy policy, Span<Transition> openings,
+        ConditionSampler[]? normal, ConditionSampler[]? extra)
     {
         State s = start;
         int count = 0, step = 0, changes = 0;
@@ -251,13 +259,30 @@ readonly struct ExpertRisk(int minimum)
             {
                 if (!Activate(s, action, out var paid)) break;
                 if (action == CarefulObservation)
-                    paid.Condition = Draw(rerolls[(int)s.Condition], rolls[120 + changes++]);
+                {
+                    double roll = rolls[120 + changes++];
+                    paid.Condition = extra?[(int)s.Condition].Draw(roll) ?? Draw(rerolls[(int)s.Condition], roll);
+                }
                 s = paid;
                 continue;
             }
-            if (!Apply(r, s, action, rolls[2 * step], out var n, out var appraisal)) break;
+            State n;
+            bool appraisal;
+            if (count == 1)
+            {
+                ref var opening = ref openings[(int)first * 2 + (rolls[0] < Chance(s, first) ? 0 : 1)];
+                if (!opening.Ready)
+                {
+                    opening.Valid = Apply(r, s, action, rolls[0], out opening.Next, out opening.Appraisal);
+                    opening.Ready = true;
+                }
+                if (!opening.Valid) break;
+                n = opening.Next;
+                appraisal = opening.Appraisal;
+            }
+            else if (!Apply(r, s, action, rolls[2 * step], out n, out appraisal)) break;
             if (appraisal) count++;
-            n.Condition = Draw(odds[(int)s.Condition], rolls[2 * step + 1]);
+            n.Condition = normal?[(int)s.Condition].Draw(rolls[2 * step + 1]) ?? Draw(odds[(int)s.Condition], rolls[2 * step + 1]);
             s = n;
             if (s.P >= r.Goal) break;
             step++;
@@ -362,7 +387,6 @@ readonly struct ExpertRisk(int minimum)
     {
         if (safe?.End.Q >= minimum || s.Q >= minimum || s.Step >= 95) return safe;
         var original = safe?.Moves[0] ?? None;
-        var rule = Rules(r, s);
         if (s.Step == 1)
             return Apply(r, s, Reflect, 0, out var open, out _) ? new([Reflect], open, Recheck: true) : safe;
 
@@ -370,16 +394,28 @@ readonly struct ExpertRisk(int minimum)
         // Reapply the cached choice against this attempt's actual fallback plan.
         var memo = SimulationBatch.Active?.ExpertPicks;
         var key = (r, s, minimum, waits, original, tuning, odds, rerolls);
-        if (memo != null && memo.TryGet(key, out var cached)) return Select(r, s, safe, cached);
+        if (memo == null || !memo.Claim(key, token, out var choice))
+        {
+            try { choice = Evaluate(r, s, original, odds, rerolls, waits, token, tuning); }
+            catch { memo?.Abort(key); throw; }
+            memo?.Store(key, choice);
+        }
+        if (choice == None) return safe;
+        if (choice == null)
+            return Solver.Forecast(r, s, token) is { Moves.Length: > 1 } backup ? backup : null;
+        return Select(r, s, safe, choice.Value);
+    }
+
+    private Move? Evaluate(RecipeStats r, State s, Move original, double[][] odds, double[][] rerolls,
+        int waits, CancellationToken token, int tuning)
+    {
+        var rule = Rules(r, s);
         bool expanded = tuning != Classic;
         bool close = s.Cp <= (expanded ? 150 : 155) || s.Q >= minimum - 26 * r.BaseQ;
         var ending = expanded && close && s.IQ >= 7 && s.Q >= minimum - 34 * r.BaseQ
             ? new ExpertClose(r, minimum, odds, rerolls, token).Find(s, waits) : default;
         if (ending.Pass >= 1 - 1e-9)
-        {
-            memo?.Store(key, ending.Move);
-            return Select(r, s, safe, ending.Move);
-        }
+            return ending.Move;
 
         // Three offline-tunable profiles adjust evidence thresholds and the
         // value of holding a paid reroll for a more useful condition.
@@ -391,7 +427,7 @@ readonly struct ExpertRisk(int minimum)
             _ => (2.05, 1.10, 0.025)
         };
         bool valuable = !expanded || ValuableRoll(r, s, rerolls[(int)s.Condition], minimum);
-        var anchor = safe != null && rule != None && !Specialist.CostsItem(original) && WorthTrying(r, s, rule, waits) ? rule : original;
+        var anchor = original != None && rule != None && !Specialist.CostsItem(original) && WorthTrying(r, s, rule, waits) ? rule : original;
         if (anchor == CarefulObservation && !valuable && ending.Move != CarefulObservation)
             anchor = ending.Move != None ? ending.Move : rule != None && WorthTrying(r, s, rule, waits) ? rule : None;
         Span<Candidate> pool = stackalloc Candidate[Solver.Skills.Length + 1];
@@ -413,6 +449,10 @@ readonly struct ExpertRisk(int minimum)
         int samples = expanded ? (close ? 512 : 128) : (close ? 128 : 64);
         var rng = new Random(unchecked(s.Step * 314159 + s.P * 31 + s.Q * 7 + s.Cp * 17 + s.D));
         Span<double> rolls = stackalloc double[123];
+        Span<Transition> openings = stackalloc Transition[2 * (Solver.Skills.Length + 1)];
+        openings.Clear();
+        var normal = SimulationBatch.Active?.Table(odds);
+        var extra = SimulationBatch.Active?.Table(rerolls);
         for (int j = 0; j < samples; j++)
         {
             token.ThrowIfCancellationRequested();
@@ -436,7 +476,7 @@ readonly struct ExpertRisk(int minimum)
             for (int i = 0; i < rolls.Length; i++) rolls[i] = rng.NextDouble();
             var policy = expanded ? (Strategy)(j % 5) : Strategy.Classic;
             for (int k = 0; k < size; k++)
-                pool[k].Add(Sim(r, s, pool[k].Move, odds, rerolls, rolls, waits, policy), j);
+                pool[k].Add(Sim(r, s, pool[k].Move, odds, rerolls, rolls, waits, policy, openings, normal, extra), j);
         }
         var winner = pool[0];
         for (int k = 1; k < size; k++)
@@ -451,15 +491,7 @@ readonly struct ExpertRisk(int minimum)
         }
         // The enumerated window can outperform the simplified rollout policy.
         var pick = ending.Pass > 0 && ending.Pass >= winner.Wins / (double)samples ? ending.Move : winner.Move;
-        if (pick == None)
-        {
-            if (original != CarefulObservation || valuable) return safe;
-            // Keep a legal unpaid route if the old policy proposed a reroll
-            // that does not materially change the chance of finishing.
-            return Solver.Forecast(r, s, token) is { Moves.Length: > 1 } backup ? backup : null;
-        }
-        memo?.Store(key, pick);
-        return Select(r, s, safe, pick);
+        return pick == None && original == CarefulObservation && !valuable ? null : pick;
     }
 
     private Plan? Select(RecipeStats r, State s, Plan? safe, Move pick)
