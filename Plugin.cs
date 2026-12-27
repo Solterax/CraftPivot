@@ -69,7 +69,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     private (RecipeStats R, State S)? snapshot;
     private CancellationTokenSource? cancel;
     private Task<Plan?>? pending;
-    private Task<FinishForecast?>? finishEstimate;
+    private LiveProjection? finishEstimate;
+    private bool quickAvailable;
     private int maximumQuality;
     private long nextRead, changed;
     private Move[]? previous;
@@ -127,7 +128,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         cancel?.Dispose();
         cancel = null;
         pending = null;
-        finishEstimate = null;
+        StopForecast();
         snapshot = null;
     }
 
@@ -191,6 +192,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
             previous = null;
             previousSpecial = null;
             observationsUsed = 0;
+            quickAvailable = false;
             lastExpertStep = null;
             observeRun = 0;
             recipeId = (int)id;
@@ -312,6 +314,9 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                     if (previousSpecial is { } before && before.Step == input.S.Step && before.Special.Stock == input.S.Special.Stock + 1 &&
                         before.Heart == input.S.Heart && before.Inn == input.S.Inn && before.MiracleActive == input.S.MiracleActive)
                         observationsUsed = Math.Min(3, observationsUsed + 1);
+                    if (input.S.Inn == 0) quickAvailable = input.S.Special.Quick;
+                    else if (previousSpecial is { } last && last.Step == input.S.Step && last.Inn == 0 &&
+                        last.Special.Stock == input.S.Special.Stock + 1) quickAvailable = false;
                     previousSpecial = input.S;
                     book.See(live!, input.S);
                     if (book.Unsaved >= 25) SaveHistory();
@@ -341,7 +346,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                     var expertState = input.S with { Special = input.S.Special with { Observations = Math.Max(1, 3 - observationsUsed) } };
                     int tuning = config.ExperimentalExpertSearch ? 0 : ExpertRisk.Classic;
                     var measure = measurement = new Measurement();
-                    finishEstimate = null;
+                    StopForecast();
                     pending = Task.Run(() =>
                     {
                         long start = System.Diagnostics.Stopwatch.GetTimestamp();

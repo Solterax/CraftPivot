@@ -63,6 +63,19 @@ internal sealed record TrialTotals(int Done = 0, int Success = 0, int Target = 0
     }
 }
 
+// Only the first move is fixed. Subsequent choices use the simulated state.
+internal sealed record Continuation(State Start, SimulationBatch.Decision First, int Waits,
+    int MiracleMs, bool Resin, bool QuickAvailable);
+
+internal sealed record FinishForecast(int Done = 0, int Success = 0, int Max = 0, long Quality = 0, int Actions = 0)
+{
+    internal const int Samples = 100;
+    internal FinishForecast Add(Trial trial, int cap) => trial.Outcome != TrialOutcome.Success
+        ? this with { Done = Done + 1 }
+        : new(Done + 1, Success + 1, Max + (cap > 0 && trial.Quality >= cap ? 1 : 0),
+            Quality + trial.Quality, Actions + trial.Steps);
+}
+
 internal static class Simulation
 {
     internal const int MaxCount = 50000;
@@ -137,32 +150,74 @@ internal static class Simulation
     internal static Trial Attempt(SimulationInput input, int seed, CancellationToken token = default) =>
         Attempt(input, seed, token, null);
 
-    private static Trial Attempt(SimulationInput input, int seed, CancellationToken token, SimulationBatch? cache)
+    internal static void Forecast(SimulationInput input, Continuation live, Action<FinishForecast> publish,
+        CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var engine = new SimulationEngine();
+        var batch = engine.Batch(input);
+        var summary = new FinishForecast();
+        // One background worker, sharing Balanced's budget. Publish early so the
+        // overlay can use partial samples on steps that change before all 100 finish.
+        for (int i = 0; i < FinishForecast.Samples; i++)
+        {
+            int workers = engine.Budget.Rent(true, token);
+            var prior = SimulationBatch.Active;
+            Trial trial;
+            try
+            {
+                SimulationBatch.Active = batch;
+                trial = Attempt(input, input.Seed + i, token, batch, live);
+            }
+            finally
+            {
+                SimulationBatch.Active = prior;
+                engine.Budget.Release(workers);
+            }
+            token.ThrowIfCancellationRequested();
+            summary = summary.Add(trial, input.Recipe.Stats.Target);
+            publish(summary);
+        }
+    }
+
+    private static Trial Attempt(SimulationInput input, int seed, CancellationToken token, SimulationBatch? cache,
+        Continuation? live = null)
     {
         var recipe = input.Recipe;
         var r = recipe.Stats with { Target = input.Target };
-        var s = new State(1, 0, recipe.Initial, r.Durability, r.MaxCp, CanFree: Solver.Unlocked(Move.Perfection, r.Level),
+        var s = live?.Start ?? new State(1, 0, recipe.Initial, r.Durability, r.MaxCp, CanFree: Solver.Unlocked(Move.Perfection, r.Level),
             Miracles: input.Miracles, Charges: input.Charges);
         var random = new Random(seed);
         var actions = new Random(seed ^ 0x3769a234);
         var extra = new Random(seed ^ 0x7842af33);
-        int waits = 0, heart = 0, quick = 0, observations = 0, remainingMs = 0;
+        int waits = live?.Waits ?? 0, heart = 0, quick = 0, observations = 0, remainingMs = live?.MiracleMs ?? 0;
+        int actionsUsed = 0;
         var risk = new ExpertRisk(recipe.Expert ? ExpertRisk.Objective(r, input.Minimum) : input.Minimum);
         Move[]? tail = null;
-        Trial End(TrialOutcome outcome) => new(outcome, Math.Min(s.Q, recipe.Stats.Target), s.Step - 1,
+        Trial End(TrialOutcome outcome) => new(outcome, Math.Min(s.Q, recipe.Stats.Target),
+            live == null ? s.Step - 1 : actionsUsed + (outcome is TrialOutcome.Success or TrialOutcome.BelowMinimum ? 1 : 0),
             heart, quick, observations, input.Miracles - s.Miracles, input.Charges - s.Charges);
-        for (int actionsUsed = 0; actionsUsed < 150 && s.Step <= 110; actionsUsed++)
+        for (; actionsUsed < 150 && s.Step <= 110; actionsUsed++)
         {
             token.ThrowIfCancellationRequested();
-            if (input.SpecialistEnabled)
+            if (live != null)
+            {
+                // Activate already decrements stock and consumes the corresponding permission.
+                // Quick Innovation can become available again when ordinary Innovation expires.
+                if (actionsUsed > 0)
+                    s.Special = s.Special with { Quick = live.QuickAvailable && quick == 0 && s.Inn == 0 };
+            }
+            else if (input.SpecialistEnabled)
                 s.Special = new(input.Stock - heart - quick - observations, observations < 3 && Solver.Unlocked(Move.CarefulObservation, r.Level),
                     heart == 0 && !s.Heart && Solver.Unlocked(Move.HeartAndSoul, r.Level), quick == 0 && s.Inn == 0 && Solver.Unlocked(Move.QuickInnovation, r.Level), 3 - observations);
             int c = (int)s.Condition;
             var rates = input.Rates[s.MiracleActive ? 1 : 0];
             var rerolls = input.Rates[s.MiracleActive ? 4 : 3];
-            bool resin = recipe.Id == 37987 && input.Miracles == 1;
+            bool resin = live?.Resin ?? (recipe.Id == 37987 && input.Miracles == 1);
             var key = new SimulationBatch.DecisionKey(s, waits, tail);
-            if (cache == null || !cache.Decisions.Claim(key, token, out var decision))
+            SimulationBatch.Decision decision;
+            if (live != null && actionsUsed == 0) decision = live.First;
+            else if (cache == null || !cache.Decisions.Claim(key, token, out decision))
             {
                 try
                 {

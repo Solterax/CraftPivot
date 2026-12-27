@@ -78,6 +78,14 @@ When Byregot's Blessing would consume Inner Quiet before further touches, the so
 
 Game locks and confirmation always apply. Longer waits can reduce Material Miracle coverage. Single clicks are unaffected.
 
+### Forecasted finish
+
+Open **Details** during synthesis to simulate up to 100 continuations from your current step. Each sample takes the recommended action first, rolls for success and future conditions, and lets the solver adapt. The forecast includes current buffs, resources, remaining duty actions and available specialist abilities.
+
+**Next action success** is the chance for the current move. **Completion chance** counts finishes meeting the recipe minimum. **Maximum quality chance** counts successful finishes reaching the full recipe cap. Both estimates use all samples shown, including failed attempts. Quality and remaining actions average successful finishes only. The count includes the next action and abilities that do not advance the step.
+
+The sample count updates as results arrive. Early estimates can fluctuate and even 100 successes do not guarantee a finish. Changing steps or closing Details cancels the forecast. Auto continues independently.
+
 ## Simulate a recipe
 
 Equip each crafting job briefly to save its stats. Craft Pivot records each job separately for the current character, including when you log in or reload the plugin. After gear, level or buff changes, it waits for stable readings before updating that job. The snapshot includes level, craftsmanship, control, maximum CP, tool bonus, Manipulation and specialist status.

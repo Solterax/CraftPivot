@@ -199,6 +199,7 @@ public sealed unsafe partial class Plugin
             cancel?.Dispose();
             cancel = null;
             pending = null;
+            StopForecast();
         }
         var r = macro.Input.Stats;
         baseline = macro.Replay(r, new(1, 0, macro.Input.Initial, r.Durability, r.MaxCp, CanFree: Solver.Unlocked(Move.Perfection, r.Level)));
