@@ -32,6 +32,19 @@ static class ContextChecks
         quality.Select(3, 21000, 0);
         quality.Edit("9999");
         check(quality.Value == 0 && quality.Maximum == 0, "no HQ material bonus means zero starting quality");
+        var panel = new OverlaySettings();
+        panel.Set(true, null);
+        check(!panel.CloseIfHidden(null) && panel.Open, "standalone settings stay open");
+        foreach (var log in new[] { "RecipeNote", "WKSRecipeNotebook" })
+        {
+            panel.Set(true, log);
+            check(!panel.CloseIfHidden(log) && panel.Open, "settings follow visible log");
+            check(panel.CloseIfHidden(null) && !panel.Open, "closing log clears attached settings");
+            check(!panel.CloseIfHidden(log) && !panel.Open, "reopening log keeps settings closed");
+        }
+        panel.Set(true, null);
+        check(!panel.CloseIfHidden("RecipeNote") && panel.CloseIfHidden("Synthesis") && !panel.Open,
+            "settings attach when a log appears and close on transition to synthesis");
         var context = new CraftContext();
         Preview normal = new(5, "Maple Lumber", 9, 100, 40, false);
         Preview cosmic = new(37987, "Archaeological Extraction Resin", 7200, 24100, 80, true);

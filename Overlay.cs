@@ -111,6 +111,7 @@ public sealed partial class Plugin
     }
     private void Windows(long now)
     {
+        if (settings && overlaySettings.CloseIfHidden(SettingsHost())) draft = null;
         float s = Unit;
         PushPalette(Colours);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(s, s * .78f));

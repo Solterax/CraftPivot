@@ -63,7 +63,19 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         public volatile string Stage = "Starting solver";
     }
     private Measurement? measurement;
-    private bool settings;
+    private readonly OverlaySettings overlaySettings = new();
+    private bool settings
+    {
+        get => overlaySettings.Open;
+        set => overlaySettings.Set(value, value ? SettingsHost() : null);
+    }
+
+    private string? SettingsHost()
+    {
+        foreach (var name in BatchWindows)
+            if (VisibleWindow(name) != null) return name;
+        return null;
+    }
     private int recipeId, lastStep, seconds;
     private readonly Budget miracles = new(), steady = new();
     private readonly Dictionary<uint, uint[]> ids = new();

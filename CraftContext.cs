@@ -20,6 +20,28 @@ internal static class OverlayFit
     internal static bool Fits(float content, float available) => content <= MathF.Floor(available) + 1;
 }
 
+internal sealed class OverlaySettings
+{
+    internal bool Open { get; private set; }
+    internal string? Host { get; private set; }
+
+    internal void Set(bool open, string? host)
+    {
+        Open = open;
+        Host = open ? host : null;
+    }
+
+    // Standalone settings can attach later, even if the log has no recipe selected yet.
+    internal bool CloseIfHidden(string? visibleHost)
+    {
+        if (!Open) return false;
+        Host ??= visibleHost;
+        if (Host == visibleHost) return false;
+        Set(false, null);
+        return true;
+    }
+}
+
 internal sealed class CraftContext
 {
     internal Preview? Selection { get; private set; }
