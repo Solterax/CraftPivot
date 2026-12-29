@@ -14,6 +14,9 @@ public sealed unsafe partial class Plugin
 {
     private Preparation? preparation;
     private int craftCount = 1;
+    private BatchOptions? OptionsFor(uint id) => preparation is { } p && p.Recipe.Id == id ? p.Options : null;
+    private int MiracleCap(uint id) => OptionsFor(id)?.MaxMaterialMiracle ?? config.Miracle;
+    private int SteadyCap(uint id) => OptionsFor(id)?.MaxStellarSteadyHand ?? config.Steady;
 
     private void StopCrafting()
     {
@@ -176,7 +179,7 @@ public sealed unsafe partial class Plugin
         prepError = message;
     }
 
-    private void BeginPreparation(Preview recipe, long now, int? count = null, TrialSettings? trial = null)
+    private void BeginPreparation(Preview recipe, long now, int? count = null, TrialSettings? trial = null, BatchOptions? options = null)
     {
         if (trial == null && TrialDialog() != null) return;
         prepRecipe = recipe.Id;
@@ -189,9 +192,11 @@ public sealed unsafe partial class Plugin
             prepError = "Recipe or condition unavailable. Check for a Craft Pivot update.";
             return;
         }
-        var food = config.UseSupplies ? LookupSupply(config.Food) : null;
-        var medicine = config.UseSupplies ? LookupSupply(config.Medicine) : null;
-        if (config.UseSupplies && (food?.Status != 48 || medicine?.Status != 49))
+        var foodId = BatchOptions.Item(config.UseSupplies, config.Food, options?.FoodId, options?.FoodHq);
+        var medicineId = BatchOptions.Item(config.UseSupplies, config.Medicine, options?.MedicineId, options?.MedicineHq);
+        var food = foodId.HasValue ? LookupSupply(foodId.Value) : null;
+        var medicine = medicineId.HasValue ? LookupSupply(medicineId.Value) : null;
+        if (foodId.HasValue && food?.Status != 48 || medicineId.HasValue && medicine?.Status != 49)
         {
             prepError = "Select both food and medicine first.";
             return;
@@ -203,8 +208,9 @@ public sealed unsafe partial class Plugin
             if (limit == 0) { prepError = "No crafts available. Check your materials."; return; }
             requestedCount = BatchCount.Clamp(requestedCount, limit);
         }
-        var start = new Preparation(recipe, player.GameObjectId, food, medicine, config.AutoOnStart, now, requestedCount, trial)
+        var start = new Preparation(recipe, player.GameObjectId, food, medicine, options?.UseAuto ?? config.AutoOnStart, now, requestedCount, trial)
         {
+            Options = options,
             Gear = new(config.ExtractMateria, config.RepairGear, config.RepairAtMender, config.RepairBelow),
             MissionId = recipe.Cosmic ? ActiveMissionId() : (ushort)0
         };

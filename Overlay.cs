@@ -508,15 +508,19 @@ public sealed partial class Plugin
             book.CachedRead(row, mode, (int)c, false, config.Learn).Used.ToArray()).ToArray()).ToArray();
         var recipe = new MacroInput((uint)recipeId, row.Name, r with { Target = maximumQuality },
             0, r.Level, row.Expert, 0, 0, s.Q);
+        int delay = OptionsFor((uint)recipeId)?.MinStepsBeforeMiracle ?? 0;
+        int allowance = s.Step <= delay
+            ? mission.Usable((uint)recipeId, MiracleCap((uint)recipeId) - miracles.Used, 0).Miracles
+            : s.Miracles;
         var input = new SimulationInput(recipe, r.Target, requiredQuality, row.Flags, rates,
             r.Target > 0 && config.PreferRaphael ? macro : null, config.ExperimentalExpertSearch, config.Delineations,
-            s.Special.Stock, s.Miracles, s.Charges, config.TimingMode, config.IntervalMs,
+            s.Special.Stock, allowance, s.Charges, config.TimingMode, config.IntervalMs,
             FinishForecast.Samples, Random.Shared.Next(int.MaxValue - FinishForecast.Samples), config.EndCraftIfStalled);
         s.Special = s.Special with { Observations = Math.Max(1, 3 - observationsUsed) };
-        bool resin = recipeId == 37987 && config.Miracle == 1 &&
-            (s.Miracles == 1 || miracles.Used == 1 || s.MiracleActive);
+        bool resin = recipeId == 37987 && MiracleCap((uint)recipeId) == 1 &&
+            (allowance == 1 || miracles.Used == 1 || s.MiracleActive);
         var start = new Continuation(s, SimulationBatch.Decision.From(plan), observeRun, seconds * 1000,
-            resin, config.Delineations && quickAvailable);
+            resin, config.Delineations && quickAvailable, delay);
         return new LiveProjection(input, start, token);
     }
 
@@ -611,7 +615,7 @@ public sealed partial class Plugin
         if (mission.Steady > 0) Pair("Stellar Steady Hand", $"{s.Charges} usable / {mission.Steady} left   ·   {s.Steady} steps", Ink, Muted);
         if (seconds > 0 && mission.Miracle == 0) Pair("Active effect", $"{seconds}s remaining", Ink, Muted);
         if (s.Steady > 0 && mission.Steady == 0) Pair("Guaranteed success", $"{s.Steady} steps left", Ink, Muted);
-        if (mission.Miracle > 0 && recipeId == 37987 && (!Resin.Matches(r) || config.Miracle != 1))
+        if (mission.Miracle > 0 && recipeId == 37987 && (!Resin.Matches(r) || MiracleCap((uint)recipeId) != 1))
         {
             ImGui.TextDisabled("General solver   ·   Resin preset unavailable");
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Requires 315 base progress, 305 base quality, 776 CP, enhanced Good, 100% target and 1 Miracle.");

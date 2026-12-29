@@ -19,6 +19,7 @@ Prefix each name with `CraftPivot.V1.`. The return type is the last generic argu
 | `SetConsumables` | `bool enabled`, `uint food`, `uint medicine` | `bool` | Save both selections and toggle their use. Pass zero to retain an existing selection. |
 | `SetDutyLimits` | `int materialMiracle`, `int stellarSteadyHand` | `bool` | Save each per-craft limit from 0 to 5. Zero disables the action. Mission reserves still apply. |
 | `StartCrafting` | `uint recipeId`, `int count` | `bool` | Request 1–999 syntheses. The crafting log’s available attempts cap the batch. If the count is unavailable, Craft Pivot limits the batch to one. |
+| `StartCraftingWithOptions` | `uint recipeId`, `int count`, `string optionsJson` | `bool` | Same recipe and count checks with [batch-only overrides](#batch-only-overrides). |
 | `StartAuto` | `uint recipeId`, `int step` | `bool` | Enable Auto for the current synthesis. |
 | `UseNextStep` | `uint recipeId`, `int step` | `bool` | Send one action and await game confirmation. |
 | `Stop` | None | `bool` | Stop Auto, preparation and future repeats. |
@@ -33,6 +34,48 @@ Prefix each name with `CraftPivot.V1.`. The return type is the last generic argu
 - **Live steps.** `StartAuto` and `UseNextStep` require idle Auto and a matching live step. Send `UseNextStep` only when `NextAction` is present. Some actions leave the step number unchanged. Never send actions repeatedly from a polling loop.
 - **Confirmation.** A `true` result acknowledges a request. Check `LastResult` for the confirmed craft outcome. After `false`, refresh state before deciding whether to retry.
 - **Shared work.** The overlay and IPC callers share one craft and one simulation. `Stop` and `CancelSimulation` affect that shared work and preserve saved settings. `Stop` cannot undo a sent action or abandon a synthesis.
+
+## Batch-only overrides
+
+Available in 0.20.36. `ApiVersion` stays at **1**. Probe the new subscriber with `HasFunction`. If it is unavailable, avoid silently falling back to saved settings when the batch requires overrides.
+
+```csharp
+using Dalamud.Plugin;
+using System.Text.Json;
+
+static bool TryIceBatch(IDalamudPluginInterface pi, uint recipeId, int count, bool? progressOnly = null)
+{
+    var start = pi.GetIpcSubscriber<uint, int, string, bool>("CraftPivot.V1.StartCraftingWithOptions");
+    if (!start.HasFunction) return false;
+    var options = JsonSerializer.Serialize(new
+    {
+        MaxMaterialMiracle = 1,
+        MaxStellarSteadyHand = 0,
+        MinStepsBeforeMiracle = 5,
+        ProgressOnly = progressOnly,
+        FoodId = 0u,
+        MedicineId = 0u,
+        UseAuto = true
+    });
+    return start.InvokeFunc(recipeId, count, options);
+}
+```
+
+Pass a JSON object. Every field is optional. Missing and null fields inherit the saved setting. An empty object behaves like `StartCrafting`. Malformed JSON, unknown fields, invalid types and out-of-range values return false. Overrides last until completion, cancellation or interruption and never write plugin settings.
+
+| Field | Type | Behaviour |
+| --- | --- | --- |
+| `MaxMaterialMiracle` | `int?` | 0 to 5 per craft. Zero disables it. |
+| `MaxStellarSteadyHand` | `int?` | 0 to 5 per craft. Zero disables it. Both limits respect remaining charges and mission reserves. |
+| `MinStepsBeforeMiracle` | `int?` | Nonnegative completed steps per craft. Five permits the first use at step 6. Defaults to zero. |
+| `ProgressOnly` | `bool?` | True skips quality. False restores normal recipe rules, including automatic progress only for ordinary non-HQ items. A mandatory minimum still determines actual success. |
+| `FoodId`, `MedicineId` | `uint?` | Raw Item row IDs below 1,000,000. Positive IDs enable that slot for this batch. Zero skips that slot even when saved supplies are enabled. |
+| `FoodHq`, `MedicineHq` | `bool?` | True selects HQ, false selects NQ. Omit to use the saved quality flag for the slot. |
+| `UseAuto` | `bool?` | Start continuous Auto on each synthesis in this batch. False leaves individual actions to the caller or user. |
+
+If ICE handles both consumables, send both IDs as zero. Sending only `FoodId` as zero leaves medicine at its saved setting. This differs from the persistent `SetConsumables` call below.
+
+**Polling**. `Batch` stays present between repeats and becomes null after the final confirmed craft, a failure, cancellation or an early stop. Do not wait for a final object with equal counts. A null batch alone does not establish success. Check `LastResult.Sequence`, `LastResult.Success` and `Message`. Stopping a batch during synthesis can leave the character crafting. `Auto` reports continuous Auto currently running, including waits for action confirmation. It is false for single-step actions and between crafts. `Batch.UseAuto` is the effective preference for this batch.
 
 ## Start a batch
 

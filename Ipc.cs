@@ -62,6 +62,13 @@ public sealed unsafe partial class Plugin
         bool Current(uint id, int step) => id != 0 && step > 0 && context.Live && !transitioning && !auto.Running &&
             recipeId == id && snapshot is { } craft && craft.S.Step == step && Read() == craft;
 
+        bool Start(uint id, int count, BatchOptions? options)
+        {
+            if (count is < 1 or > 999 || !Selected(id) || context.Selection is not { } recipe) return false;
+            BeginPreparation(recipe, Environment.TickCount64, count, options: options);
+            return preparation != null;
+        }
+
         try
         {
             Query("ApiVersion", () => 1);
@@ -82,12 +89,14 @@ public sealed unsafe partial class Plugin
             });
             ipcCleanup.Push(dutyGate.UnregisterFunc);
             Query("GetSimulation", IpcSimulation);
-            Command("StartCrafting", (id, count) =>
+            Command("StartCrafting", (id, count) => Start(id, count, null));
+            var batchGate = pi.GetIpcProvider<uint, int, string, bool>(prefix + "StartCraftingWithOptions");
+            batchGate.RegisterFunc((id, count, json) =>
             {
-                if (count is < 1 or > 999 || !Selected(id) || context.Selection is not { } recipe) return false;
-                BeginPreparation(recipe, Environment.TickCount64, count);
-                return preparation != null;
+                CheckThread();
+                return BatchOptions.Parse(json) is { } options && Start(id, count, options);
             });
+            ipcCleanup.Push(batchGate.UnregisterFunc);
             Command("StartAuto", (id, step) =>
             {
                 if (!Current(id, step)) return false;
@@ -136,7 +145,7 @@ public sealed unsafe partial class Plugin
         var craft = context.Live && !transitioning && !resultRecorded ? snapshot : null;
         var plan = craft != null && pending is { IsCompletedSuccessfully: true } ? pending.Result : null;
         var move = plan?.Moves.FirstOrDefault() ?? Move.None;
-        var usable = mission.Usable(id, config.Miracle, config.Steady);
+        var usable = mission.Usable(id, OptionsFor(id)?.MiracleLimit(config.Miracle, 1) ?? config.Miracle, SteadyCap(id));
         return JsonSerializer.Serialize(new
         {
             IsBusy = IpcBusy,

@@ -253,7 +253,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
             activity.Finish((int)id, v[5].Int >= goal && v[9].Int >= requiredQuality, v[9].Int, qualityApplies ? quality : 0);
             return null;
         }
-        int target = QualityPolicy.Target(recipe, CosmicRecipe(id), quality, config.Target, config.ProgressOnly);
+        int target = QualityPolicy.Target(recipe, CosmicRecipe(id), quality, config.Target, OptionsFor(id)?.ProgressOnly ?? config.ProgressOnly);
         var inv = InventoryManager.Instance();
         var r = Stats(recipe, table, level, job, ps, inv, (int)player.MaxCp, goal, target, durability);
         if (r.BaseP <= 0 || r.BaseQ <= 0) return null;
@@ -285,8 +285,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         s.CanFree = Solver.Unlocked(Move.Perfection, level) && !s.Free && actions[2] != 0 && am->GetActionStatus(ActionType.CraftAction, actions[2]) == 0;
         // Record raw changes first. A reserved charge has not been consumed.
         (s.Miracles, s.Charges) = mission.Usable(id,
-            miracles.Available(observedMission?.Miracle, config.Miracle),
-            steady.Available(observedMission?.Steady, config.Steady));
+            miracles.Available(observedMission?.Miracle, OptionsFor(id)?.MiracleLimit(config.Miracle, step) ?? config.Miracle),
+            steady.Available(observedMission?.Steady, SteadyCap(id)));
         s.DutyUsed = miracles.Used > 0 || steady.Used > 0;
         s.Special = Availability(job, level, inv, am, s);
         live ??= book.Find((int)id, recipe.ItemResult.Value.Name.ToString(), table.ConditionsFlag, recipe.IsExpert, level >= 63);
@@ -331,7 +331,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                     cancel = new();
                     var token = cancel.Token;
                     var tail = previous != null && previousStep + 1 == input.S.Step ? previous[1..] : null;
-                    bool resin = recipeId == 37987 && config.Miracle == 1 && (input.S.Miracles == 1 || miracles.Used == 1 || input.S.MiracleActive);
+                    bool resin = recipeId == 37987 && MiracleCap((uint)recipeId) == 1 && (input.S.Miracles == 1 || miracles.Used == 1 || input.S.MiracleActive);
                     if (previousSpecial is { } before && before.Step == input.S.Step && before.Special.Stock == input.S.Special.Stock + 1 &&
                         before.Heart == input.S.Heart && before.Inn == input.S.Inn && before.MiracleActive == input.S.MiracleActive)
                         observationsUsed = Math.Min(3, observationsUsed + 1);

@@ -130,6 +130,28 @@ static class PreparationChecks
             handIn.Next(6400, true, true, false, false) == Start, "same active mission can continue");
         handIn.Sent(Start, 6500);
         check(!handIn.RequiresLog && handIn.CheckRecipe(null, false, 6501) == RecipeCheck.Continue, "expected log closure on second start");
+        var overrides = BatchOptions.Parse("""{"MaxMaterialMiracle":1,"MaxStellarSteadyHand":0,"MinStepsBeforeMiracle":5,"ProgressOnly":true,"FoodId":0,"MedicineId":1234,"MedicineHq":false,"UseAuto":true}""")!;
+        check(overrides.MiracleLimit(4, 5) == 0 && overrides.MiracleLimit(4, 6) == 1 &&
+            overrides.MaxStellarSteadyHand == 0 && overrides.ProgressOnly == true && overrides.UseAuto == true,
+            "ICE caps and five completed steps");
+        var defaults = BatchOptions.Parse("""{"ProgressOnly":null,"MaxMaterialMiracle":null}""")!;
+        check(defaults.ProgressOnly == null && defaults.MiracleLimit(3, 1) == 3 && defaults.MaxStellarSteadyHand == null &&
+            BatchOptions.Parse("""{"progressOnly":false}""")?.ProgressOnly == false, "omit, inherit and explicit false");
+        foreach (var invalid in new[] { "", "null", "[]", "{", """{"UseAuto":1}""", """{"FoodId":1000001}""",
+            """{"MaxStellarSteadyHand":-1}""", """{"MaxMaterialMiracle":6}""", """{"MinStepsBeforeMiracle":-2}""",
+            """{"ProgressOnly":true,"ProgressOnly":false}""", """{"Unknown":true}""" })
+            check(BatchOptions.Parse(invalid) == null, "reject malformed batch options");
+        check(BatchOptions.Item(true, food.ActionId, overrides.FoodId, true) == null &&
+            BatchOptions.Item(false, 0, overrides.MedicineId, overrides.MedicineHq) == medicine.ActionId &&
+            BatchOptions.Item(true, food.ActionId, null, null) == food.ActionId &&
+            BatchOptions.Item(true, food.ActionId, null, false) == food.Id &&
+            BatchOptions.Item(false, food.ActionId, null, true) == null &&
+            BatchOptions.Item(false, 0, food.Id, true) == food.ActionId, "independent consumables and HQ flags");
+        var ice = new Preparation(recipe, 1, null, medicine, true, 0, 2) { Options = overrides };
+        check(ice.Next(1, false, false, false, true) == Medicine, "medicine without food");
+        ice.Enter();
+        check(ice.Complete(50) && ice.Options == overrides && ice.Options.MiracleLimit(4, 1) == 0,
+            "overrides survive repeat and Miracle delay restarts");
         var retry = new Preparation(recipe, 1, null, null, true, 0, 3);
         retry.Enter();
         retry.Complete(100);

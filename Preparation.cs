@@ -156,6 +156,50 @@ internal sealed class JobChange(uint target, string name, int gearset)
         target is >= 8 and <= 15 && job == target && valid && !missingTool;
 }
 
+internal sealed record BatchOptions
+{
+    public int? MaxMaterialMiracle { get; init; }
+    public int? MaxStellarSteadyHand { get; init; }
+    public int? MinStepsBeforeMiracle { get; init; }
+    public bool? ProgressOnly { get; init; }
+    public uint? FoodId { get; init; }
+    public bool? FoodHq { get; init; }
+    public uint? MedicineId { get; init; }
+    public bool? MedicineHq { get; init; }
+    public bool? UseAuto { get; init; }
+
+    private static readonly System.Text.Json.JsonSerializerOptions Json = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
+        AllowDuplicateProperties = false
+    };
+
+    internal static BatchOptions? Parse(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            var options = System.Text.Json.JsonSerializer.Deserialize<BatchOptions>(json, Json);
+            return options is { MaxMaterialMiracle: not (< 0 or > 5), MaxStellarSteadyHand: not (< 0 or > 5),
+                MinStepsBeforeMiracle: not < 0, FoodId: not >= Supply.Hq, MedicineId: not >= Supply.Hq }
+                ? options : null;
+        }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
+
+    // Null skips this slot. A zero saved ID with supplies enabled still needs validation.
+    internal static uint? Item(bool enabled, uint saved, uint? id, bool? hq)
+    {
+        if (id == 0 || id == null && !enabled) return null;
+        uint item = id ?? saved % Supply.Hq;
+        return item + ((hq ?? (saved >= Supply.Hq)) ? Supply.Hq : 0);
+    }
+
+    internal int MiracleLimit(int saved, int step) =>
+        step <= (MinStepsBeforeMiracle ?? 0) ? 0 : MaxMaterialMiracle ?? saved;
+}
+
 internal sealed class Preparation(Preview recipe, ulong character, Supply? food, Supply? medicine, bool useAuto, long now, int count, TrialSettings? trial = null)
 {
     internal GearPolicy Gear { get; init; }
@@ -210,6 +254,7 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
     internal bool MatchesMode(bool isTrial) => isTrial == Trial.HasValue;
     internal readonly Preview Recipe = recipe;
     internal readonly ulong Character = character;
+    internal BatchOptions? Options { get; init; }
     internal readonly Supply? Food = food, Medicine = medicine;
     internal readonly bool UseAuto = useAuto;
     internal readonly int Total = Math.Max(count, 1);

@@ -37,8 +37,14 @@ T Call<T>(string name, params object[] args) => (T)calls["CraftPivot.V1." + name
 for (var i = 0; i < 2; i++)
 {
     typeof(Plugin).GetMethod("RegisterIpc", flags)!.Invoke(plugin, [framework]);
-    Check(calls.Count == 12 && Call<int>("ApiVersion") == 1);
+    Check(calls.Count == 13 && Call<int>("ApiVersion") == 1);
     Check(!Call<bool>("IsBusy"));
+    Check(!Call<bool>("StartCraftingWithOptions", 0u, 1, """{"ProgressOnly":true}""") &&
+        !Call<bool>("StartCraftingWithOptions", 1u, 1000, "{}") &&
+        !Call<bool>("StartCraftingWithOptions", 1u, 1, "{"));
+    using (var idle = JsonDocument.Parse(Call<string>("GetState")))
+        Check(idle.RootElement.GetProperty("Batch").ValueKind == JsonValueKind.Null &&
+              !idle.RootElement.GetProperty("Auto").GetBoolean());
     Check(!Call<bool>("SetConsumables", true, 2u, 1000001u));
     Check(Call<bool>("SetConsumables", true, 1000001u, 2u));
     Check(Call<bool>("SetDutyLimits", 0, 5));
@@ -47,9 +53,41 @@ for (var i = 0; i < 2; i++)
     Check(Call<bool>("IsBusy") && !Call<bool>("SetDutyLimits", 3, 3) &&
         !Call<bool>("SetConsumables", false, 0u, 0u));
     Field("transitioning").SetValue(plugin, false);
-    Field("preparation").SetValue(plugin, RuntimeHelpers.GetUninitializedObject(Field("preparation").FieldType));
+    var prep = Field("preparation").FieldType;
+    var ctor = prep.GetConstructors(flags | BindingFlags.Public).Single();
+    var preview = Activator.CreateInstance(ctor.GetParameters()[0].ParameterType, 123u, "test", 100, 100, 40, true, 8u);
+    var opt = prep.GetProperty("Options", flags)!;
+    var parsed = opt.PropertyType.GetMethod("Parse", BindingFlags.Static | BindingFlags.NonPublic)!
+        .Invoke(null, ["""{"MaxMaterialMiracle":1,"MaxStellarSteadyHand":0,"UseAuto":true,"ProgressOnly":true}"""]);
+    object Batch()
+    {
+        var instance = ctor.Invoke([preview, 1UL, null, null, true, 0L, 2, null]);
+        opt.SetValue(instance, parsed);
+        Field("preparation").SetValue(plugin, instance);
+        return instance;
+    }
+    int Cap(string method) => (int)typeof(Plugin).GetMethod(method, flags)!.Invoke(plugin, [123u])!;
+    var batch = Batch();
+    for (int n = 1; n <= 2; n++)
+    {
+        Check(Cap("MiracleCap") == 1 && Cap("SteadyCap") == 0);
+        prep.GetMethod("Enter", flags)!.Invoke(batch, null);
+        typeof(Plugin).GetMethod("ConfirmCraft", flags)!.Invoke(plugin, [123u, true]);
+        using var snapshot = JsonDocument.Parse(Call<string>("GetState"));
+        var active = snapshot.RootElement.GetProperty("Batch");
+        Check(n == 1 ? active.GetProperty("Done").GetInt32() == 1 && active.GetProperty("Total").GetInt32() == 2 &&
+            active.GetProperty("UseAuto").GetBoolean() : active.ValueKind == JsonValueKind.Null);
+    }
+    Check(Cap("MiracleCap") == 0 && Cap("SteadyCap") == 5);
+    Batch();
     Check(Call<bool>("IsBusy"));
-    Field("preparation").SetValue(plugin, null);
+    Check(Call<bool>("Stop") && !Call<bool>("IsBusy"));
+    var gate = Field("auto").GetValue(plugin)!;
+    gate.GetType().GetMethod("Start")!.Invoke(gate, [1, 0L, false]);
+    using (var running = JsonDocument.Parse(Call<string>("GetState")))
+        Check(running.RootElement.GetProperty("Auto").GetBoolean() &&
+            running.RootElement.GetProperty("Batch").ValueKind == JsonValueKind.Null);
+    Check(Call<bool>("Stop"));
     using var state = JsonDocument.Parse(Call<string>("GetState"));
     Check(!state.RootElement.GetProperty("Crafting").GetBoolean());
     var settings = state.RootElement.GetProperty("Settings");
@@ -70,7 +108,7 @@ for (var i = 0; i < 2; i++)
     typeof(Plugin).GetMethod("UnregisterIpc", flags)!.Invoke(plugin, null);
     Check(calls.Count == 0);
 }
-Console.WriteLine("All twelve IPC calls passed two load/unload cycles.");
+Console.WriteLine("All thirteen IPC calls passed two load/unload cycles.");
 
 // Interruption must discard both the queued repeat and Auto, even if the same log reappears.
 var messages = 0;
