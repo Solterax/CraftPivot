@@ -71,7 +71,8 @@ public sealed unsafe partial class Plugin
         if (pending == null || !pending.IsCompleted) { auto.Pause(SolverWait(now)); return; }
         if (!pending.IsCompletedSuccessfully || pending.Result is not { } plan)
         {
-            auto.Stop(pending.IsFaulted ? "Auto stopped. Solver error." : "Auto stopped. No reliable finish found.");
+            auto.Stop(pending.IsFaulted ? "Auto stopped. Solver error." : "Auto stopped. No reliable finish found.",
+                pending.IsFaulted ? CraftLevel.Error : CraftLevel.Warning);
             return;
         }
         var am = ActionManager.Instance();
@@ -134,7 +135,7 @@ public sealed unsafe partial class Plugin
         int delay = Timing.Delay(move, config.TimingMode, config.IntervalMs);
         long sentAt = Environment.TickCount64;
         diagnostics.Record(sentAt, $"Send {Solver.Name(move)} ({type} {id}) at step {x.S.Step} | " +
-            $"Plan {Solver.Name(plan.Moves[0])} Delay {(auto.Single ? 0 : delay)}ms Poll age {sentAt - now}ms");
+            $"Plan {Solver.Name(plan.Moves[0])} Delay {(auto.Single ? 0 : delay)}ms Poll age {sentAt - now}ms", level: CraftLevel.Information);
         auto.Sent(move, now, x.S, delay, wasteEffect);
         bool accepted = am->UseAction(type, id);
         diagnostics.Record(Environment.TickCount64, $"UseAction returned {accepted}");

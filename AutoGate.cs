@@ -1,10 +1,12 @@
 namespace CraftPivot;
 
+internal enum CraftLevel { Debug, Information, Warning, Error }
+
 // Never retry an unacknowledged request. A normal action advances the step,
 // while Material Miracle must appear as an active status on the same step.
 sealed class AutoGate
 {
-    internal Action<string, bool>? Trace;
+    internal Action<string, bool, CraftLevel>? Trace;
     public bool Running { get; private set; }
     public bool Single { get; private set; }
     public bool Continuous => Running && !Single;
@@ -14,13 +16,13 @@ sealed class AutoGate
     private Move sent;
     private int stock;
     private int previousEffect;
-    private bool syncing;
-    private long deadline, notBefore;
+    private bool syncing, warned;
+    private long deadline, notBefore, sentAt;
 
     public void Start(int current, long now, bool single = false)
     {
         notBefore = now;
-        Trace?.Invoke($"{(single ? "Manual step" : "Auto")} started at step {current}", false);
+        Trace?.Invoke($"{(single ? "Manual step" : "Auto")} started at step {current}", false, CraftLevel.Information);
         Running = true;
         Single = single;
         step = current;
@@ -29,10 +31,11 @@ sealed class AutoGate
         Message = "";
     }
 
-    public void Stop(string reason = "")
+    public void Stop(string reason = "", CraftLevel level = CraftLevel.Error)
     {
         if (Running)
-            Trace?.Invoke(reason.Length == 0 ? (Single ? "Manual step ended" : "Auto stopped") : reason, reason.Length > 0);
+            Trace?.Invoke(reason.Length == 0 ? (Single ? "Manual step ended" : "Auto stopped") : reason, reason.Length > 0,
+                reason.Length > 0 ? level : CraftLevel.Information);
         Running = false;
         Message = reason;
     }
@@ -66,7 +69,8 @@ sealed class AutoGate
         notBefore = now + (Single ? 0 : delay);
         stock = before.Special.Stock;
         previousEffect = Effect(action, before, waste);
-        syncing = false;
+        syncing = warned = false;
+        sentAt = now;
         sent = action;
         Message = $"Confirming {Solver.Name(action)}";
         deadline = now + 8000;
@@ -79,7 +83,7 @@ sealed class AutoGate
         int expected = advances ? step + 1 : step;
         if (s.Step != expected && s.Step != step)
         {
-            Stop($"Unexpected step after {Solver.Name(sent)}. Expected {expected}, saw {s.Step}.");
+            Stop($"Unexpected step after {Solver.Name(sent)}. Expected {expected}, saw {s.Step}.", CraftLevel.Warning);
             return false;
         }
 
@@ -90,7 +94,7 @@ sealed class AutoGate
         // A slow frame can deliver the full confirmation after the original deadline.
         if (stepReady && status && spent)
         {
-            Trace?.Invoke($"Confirmed {Solver.Name(sent)} at step {s.Step}", false);
+            Trace?.Invoke($"Confirmed {Solver.Name(sent)} at step {s.Step} after {now - sentAt}ms", false, CraftLevel.Debug);
             step = expected;
             return true;
         }
@@ -100,9 +104,15 @@ sealed class AutoGate
         if (!syncing && partial)
         {
             Trace?.Invoke($"Partial confirmation for {Solver.Name(sent)} | step {s.Step} expected {expected} " +
-                $"effect {previousEffect} to {effect} stock {stock} to {s.Special.Stock}", false);
+                $"effect {previousEffect} to {effect} stock {stock} to {s.Special.Stock}", false, CraftLevel.Debug);
             syncing = true;
             deadline = Math.Max(deadline, now + 3000);
+        }
+        if (!warned && now - sentAt >= 3000 && now <= deadline)
+        {
+            warned = true;
+            Trace?.Invoke($"Still waiting for {Solver.Name(sent)} after {now - sentAt}ms. Step {s.Step}, expected {expected}.",
+                false, CraftLevel.Warning);
         }
         if (!partial && now <= deadline) return false;
 
@@ -140,7 +150,7 @@ sealed class AutoGate
             Stop($"{(Single ? "Step" : "Auto")} timed out. {reason}");
             return false;
         }
-        if (s.Step != step) { Stop("Auto stopped. Unexpected step change."); return false; }
+        if (s.Step != step) { Stop("Auto stopped. Unexpected step change.", CraftLevel.Warning); return false; }
         if (now < notBefore)
         {
             Message = $"Action delay   {(notBefore - now + 99) / 100 / 10.0:F1}s left";

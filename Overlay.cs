@@ -475,6 +475,14 @@ public sealed partial class Plugin
         }
         if (config.TimingMode == 2) ImGui.TextDisabled("2s for most buffs, 3s for other actions.");
         if (config.TimingMode != 0) ImGui.TextDisabled("Longer waits can cost Miracle time.");
+        Divider();
+        if (ImGui.Checkbox("Verbose crafting logs", ref config.VerboseLogging))
+        {
+            journal.Verbose = config.VerboseLogging;
+            if (!edit) pi.SavePluginConfig(config);
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Add solver choices, buffs, polling and confirmations to CraftLogs/CraftPivot.log and Dalamud debug logs.\nNormal logging stays on. Keeps five 5 MiB files.");
         if (edit) { auto.Stop(); Stop(); pi.SavePluginConfig(config); }
     }
 

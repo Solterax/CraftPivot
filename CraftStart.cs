@@ -173,7 +173,12 @@ public sealed unsafe partial class Plugin
 
     private void CancelPreparation(string? message = null)
     {
-        if (preparation is { PreviewOnly: false }) craftCount = 1;
+        if (preparation is { PreviewOnly: false } batch)
+        {
+            craftCount = 1;
+            journal?.Write(batch.Done < batch.Total && message != null ? CraftLevel.Warning : CraftLevel.Information,
+                $"Batch recipe #{batch.Recipe.Id} ended after {batch.Done}/{batch.Total}. {message ?? "Cancelled."}");
+        }
         StopMaintenance();
         preparation = null;
         prepError = message;
@@ -229,6 +234,8 @@ public sealed unsafe partial class Plugin
             start.ChangeJob(new(job, name, gearset));
         }
         preparation = start;
+        if (!start.PreviewOnly)
+            journal?.Write(CraftLevel.Information, $"Preparing recipe #{start.Recipe.Id} for {start.Total} craft(s).");
     }
 
     private static int FindGearset(uint job)

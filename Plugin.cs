@@ -17,7 +17,7 @@ public class Config : IPluginConfiguration
 {
     public int Version { get; set; } = 1;
     public Dictionary<ulong, Dictionary<uint, JobSnapshot>> CrafterJobs { get; set; } = new();
-    public bool UseSupplies, AutoOnStart;
+    public bool UseSupplies, AutoOnStart, VerboseLogging;
     public bool ExtractMateria, RepairGear, RepairAtMender;
     public int RepairBelow = 30;
     public uint Food, Medicine;
@@ -57,6 +57,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     private readonly Config config;
     private readonly Activity activity;
     private readonly CraftTrace diagnostics;
+    private readonly CraftJournal journal;
     private sealed class Measurement
     {
         public long Us, Bytes;
@@ -114,11 +115,21 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         book = new(config.History);
         savedTheme = new(config.ThemeColours);
         activity = new(pi.GetPluginConfigDirectory());
-        diagnostics = new(Path.Combine(pi.GetPluginConfigDirectory(), "CraftLogs"), VersionText, message => log.Warning(message));
-        auto.Trace = (message, issue) =>
+        string logDirectory = Path.Combine(pi.GetPluginConfigDirectory(), "CraftLogs");
+        journal = new CraftJournal(logDirectory, (level, text) =>
         {
-            diagnostics.Record(Environment.TickCount64, message, issue);
-            if (issue) log.Warning($"Recipe={recipeId} {message} Use /craftpivot log for the action trace.");
+            switch (level)
+            {
+                case CraftLevel.Debug: log.Debug("{CraftEvent}", text); break;
+                case CraftLevel.Information: log.Information("{CraftEvent}", text); break;
+                case CraftLevel.Warning: log.Warning("{CraftEvent}", text); break;
+                case CraftLevel.Error: log.Error("{CraftEvent}", text); break;
+            }
+        }) { Verbose = config.VerboseLogging };
+        diagnostics = new(logDirectory, VersionText, message => log.Warning(message), journal);
+        auto.Trace = (message, issue, level) =>
+        {
+            diagnostics.Record(Environment.TickCount64, message, issue, level);
             if (issue && message.Contains("timed out."))
                 chat.Print($"[Craft Pivot] {message} Use /craftpivot log to copy diagnostics.");
         };
@@ -162,6 +173,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         generationCancel?.Cancel();
         generationCancel?.Dispose();
         diagnostics.Dispose();
+        journal.Dispose();
         activity.Dispose();
         if (activity.Error != null) log.Warning($"Activity save failed. {activity.Error}");
         SaveHistory();
@@ -447,6 +459,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                 else CancelPreparation("Craft data unavailable.");
                 auto.Stop("Auto stopped. Craft data unavailable.");
                 nextRead = now + 3000;
+                journal.Write(CraftLevel.Error, $"Recipe #{recipeId} error reading synthesis ({e.GetType().Name}).");
                 log.Error(e, "Reading synthesis");
             }
         }

@@ -1,16 +1,17 @@
 namespace CraftPivot;
 
 // The framework thread owns the trace. Only immutable text goes to the file worker.
-internal sealed class CraftTrace(string directory, string version, Action<string> warn) : IDisposable
+internal sealed class CraftTrace(string directory, string version, Action<string> warn, CraftJournal? journal = null) : IDisposable
 {
     private readonly Queue<string> lines = new();
     private readonly object sync = new();
     private readonly Dictionary<string, string> writes = new();
     private Task? worker;
     private string? header, incident;
+    private uint recipe;
     private long started, lastPoll, nextSample;
     private int follow;
-    private bool open, hasIssue;
+    private bool open, hasIssue, awaitingStep;
     private State? previous;
     private Move previousWaste;
     private const int Capacity = 192;
@@ -21,13 +22,15 @@ internal sealed class CraftTrace(string directory, string version, Action<string
         End(now, "Recipe changed or step counter reset.");
         lines.Clear();
         previous = null;
-        hasIssue = false;
+        hasIssue = awaitingStep = false;
         follow = 0;
         open = true;
+        recipe = id;
         started = lastPoll = nextSample = now;
         header = $"Craft Pivot {version} | {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC | {name} #{id}\n" +
             $"Job {job} Lv{level} | Progress {goal} | Quality {quality} | Required {minimum} | Trial {trial}\n" +
             $"Timing mode {mode} | Configured interval {interval}ms | Elapsed from first observation";
+        journal?.Write(CraftLevel.Information, "Craft started | " + header);
     }
 
     internal void Observe(long now, State s, Move waste, int target)
@@ -35,8 +38,13 @@ internal sealed class CraftTrace(string directory, string version, Action<string
         if (!open) return;
         long gap = now - lastPoll;
         lastPoll = now;
-        if (gap > 500) Record(now, $"Gap between craft readings {gap}ms");
+        if (gap > 500) Record(now, $"Gap between craft readings {gap}ms", level: CraftLevel.Warning);
         if (previous == s && waste == previousWaste) return;
+        if (awaitingStep && previous is { } prior && prior.Step != s.Step)
+        {
+            awaitingStep = false;
+            journal?.Write(CraftLevel.Information, $"Recipe #{recipe} +{now - started}ms First step change after issue {prior.Step} to {s.Step} | Progress {s.P} Quality {s.Q} CP {s.Cp} Durability {s.D}");
+        }
         previous = s;
         previousWaste = waste;
         Record(now, $"Step {s.Step} {s.Condition} | Progress {s.P} Quality {s.Q} Target {target} CP {s.Cp} Durability {s.D} " +
@@ -53,15 +61,17 @@ internal sealed class CraftTrace(string directory, string version, Action<string
         return true;
     }
 
-    internal void Record(long now, string message, bool issue = false)
+    internal void Record(long now, string message, bool issue = false, CraftLevel level = CraftLevel.Debug)
     {
         if (!open) return;
         string line = $"+{now - started,7}ms  {message}";
+        if (journal != null && (level != CraftLevel.Debug || journal.Verbose))
+            journal.Write(level, $"Recipe #{recipe} {line}");
         if (lines.Count >= Capacity) lines.Dequeue();
         lines.Enqueue(line);
         if (issue)
         {
-            hasIssue = true;
+            hasIssue = awaitingStep = true;
             follow = 12;
             incident = Current;
         }
@@ -79,7 +89,7 @@ internal sealed class CraftTrace(string directory, string version, Action<string
         if (!open) return;
         // Preserve the final outcome even when the player continued manually for many steps.
         if (hasIssue && follow == 0) follow = 1;
-        Record(now, result, failed && !hasIssue);
+        Record(now, result, failed && !hasIssue, failed ? CraftLevel.Error : CraftLevel.Information);
         Save("last-craft.txt", Current!);
         open = false;
     }

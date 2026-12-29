@@ -34,6 +34,10 @@ After a timeout, wait for the crafting window to settle, run `/craftpivot log`, 
 
 Logs include the last 192 events, with elapsed milliseconds, recipe and job, crafting state, solver choices, action requests, game responses, polling gaps and confirmations. The latest issue also retains up to 12 subsequent events and the final outcome if observed. Craft Pivot records its own requests and observed game states. It cannot attribute a later step to a particular manual input or another plugin.
 
+Craft Pivot also writes batch and craft starts, action requests, outcomes, delays and errors to Dalamud and to `CraftLogs/CraftPivot.log` in its plugin configuration directory. The first step change after an issue is logged even if Auto stopped. The local log uses UTC timestamps and keeps up to five files of 5 MiB each, with `CraftPivot.1.log` as the newest archive.
+
+Enable **Verbose crafting logs** in Settings for solver decisions, state changes, buffs, polling and confirmations. Dalamud may filter Debug entries. The dedicated file includes them whenever verbose logging is enabled. The clipboard reports work at either setting.
+
 Reports stay local. The plugin overwrites `CraftLogs/last-craft.txt` and `CraftLogs/last-issue.txt` in its Dalamud configuration directory. These files remain after unloading. Clipboard commands use the current session. No character names, chat history or account identifiers are collected.
 
 ## Start a craft or batch

@@ -13,7 +13,7 @@ static class CraftTraceChecks
             trace.Begin(1000, 123, "Gravity Generator Expansion Component", 8, 100, 1600, 21000, 21000, false, 0, 0);
             var s = new State(11, 948, 5000, 35, 300, Inn: 3);
             long now = 1000;
-            var gate = new AutoGate { Trace = (line, error) => trace.Record(now, line, error) };
+            var gate = new AutoGate { Trace = (line, error, level) => trace.Record(now, line, error, level) };
             gate.Start(11, now);
             trace.Observe(now, s, Move.None, 21000);
             gate.Sent(Move.Standard, now, s);
@@ -48,6 +48,44 @@ static class CraftTraceChecks
             check(trace.Report(false)!.EndsWith("Failed"), "in-memory copy on write error");
         }
         check(errors.Count == 2, "file errors reported");
+        string logs = Path.Combine(path, "logs");
+        var events = new System.Collections.Concurrent.ConcurrentQueue<(CraftLevel Level, string Text)>();
+        using (var journal = new CraftJournal(logs, (level, text) => events.Enqueue((level, text))))
+        using (var trace = new CraftTrace(logs, "test", errors.Add, journal))
+        {
+            long now = 1000;
+            trace.Begin(now, 123, "Recipe", 8, 100, 1600, 21000, 21000, false, 0, 0);
+            var s = new State(11, 948, 5000, 35, 300);
+            var gate = new AutoGate { Trace = (line, error, level) => trace.Record(now, line, error, level) };
+            gate.Start(11, now);
+            trace.Observe(now, s, Move.None, 21000);
+            gate.Sent(Move.Standard, now, s);
+            trace.Record(now, "hidden detail");
+            foreach (long time in new long[] { 4100, 4200, 9040 }) gate.Ready(s, now = time);
+            trace.Observe(9900, s with { Step = 12 }, Move.None, 21000);
+            trace.Observe(9950, s with { Step = 13 }, Move.None, 21000);
+            journal.Verbose = true;
+            trace.Record(9960, "visible detail");
+            trace.End(9990, "Success");
+            check(trace.Report(true)!.Contains("hidden detail"), "clipboard retains debug detail");
+        }
+        string active = Path.Combine(logs, "CraftPivot.log");
+        string[] entries = File.ReadAllLines(active);
+        check(entries.Length == events.Count && entries.All(x => !x.Contains("hidden detail")) &&
+            entries.Any(x => x.Contains("[Debug]") && x.Contains("visible detail")), "file and Dalamud filtering");
+        check(events.Count(x => x.Level == CraftLevel.Warning && x.Text.Contains("Still waiting")) == 1 &&
+            events.Any(x => x.Level == CraftLevel.Error && x.Text.Contains("timed out")) &&
+            events.Count(x => x.Level == CraftLevel.Information && x.Text.Contains("First step change")) == 1,
+            "single wait warning, timeout and late step");
+        using (var journal = new CraftJournal(logs, (_, _) => { }, 128))
+            for (int i = 0; i < 10; i++) journal.Write(CraftLevel.Information, new string('x', 50) + i);
+        check(Directory.GetFiles(logs, "*.log").Length == 5 && Enumerable.Range(0, 5).All(i =>
+        {
+            var file = i == 0 ? active : Path.Combine(logs, $"CraftPivot.{i}.log");
+            return new FileInfo(file).Length <= 128 && File.ReadAllText(file).TrimEnd().EndsWith((9-i).ToString());
+        }), "rotation keeps five most recent files in order");
+        foreach (var file in Directory.GetFiles(logs)) File.Delete(file);
+        Directory.Delete(logs);
         File.Delete(Path.Combine(path, "last-issue.txt"));
         File.Delete(Path.Combine(path, "last-craft.txt"));
         Directory.Delete(path);
