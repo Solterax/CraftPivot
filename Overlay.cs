@@ -204,7 +204,7 @@ public sealed partial class Plugin
         bool live = context.Live;
         // Keep the action row stable. Only expanded live content needs a resizable scroll area.
         bool expanded = live && (detailsOpen || settings);
-        float width = Math.Min(area.X * .97f, Unit * (live && !expanded ? 340f / 15 : 29));
+        float width = Math.Min(area.X * .97f, Unit * (live ? 340f / 15 : 29));
         var flags = expanded ? ImGuiWindowFlags.None : ImGuiWindowFlags.AlwaysAutoResize;
         float availableHeight = Math.Min(maxHeight, area.Y - 2 * ImGui.GetStyle().DisplaySafeAreaPadding.Y);
         if (!expanded && OverlayFit.Fits(autoFitContentHeight, availableHeight))
@@ -304,12 +304,17 @@ public sealed partial class Plugin
             if (live && !expanded) return; // Allocate the expanded area on the next frame.
             if (!expanded || ImGui.BeginChild("##details", Vector2.Zero, false))
             {
-                if (settings)
+                if (live) ImGui.PushTextWrapPos(0);
+                try
                 {
-                    DrawSettings();
-                    if (!live) DetailsHeader();
+                    if (settings)
+                    {
+                        DrawSettings();
+                        if (!live) DetailsHeader();
+                    }
+                    if (detailsOpen) DrawDetails();
                 }
-                if (detailsOpen) DrawDetails();
+                finally { if (live) ImGui.PopTextWrapPos(); }
                 if (showSimulation)
                 {
                     Divider();
@@ -378,10 +383,15 @@ public sealed partial class Plugin
     private void DrawSettings()
     {
         Divider();
+        void ControlWidth(string label, float units)
+        {
+            float room = Width - ImGui.CalcTextSize(label).X - ImGui.GetStyle().ItemInnerSpacing.X;
+            ImGui.SetNextItemWidth(Math.Clamp(room, Unit * 4, Unit * units));
+        }
         ImGui.TextColored(Gold, "Settings");
         Right(ImGui.CalcTextSize("Appearance").X + ImGui.GetStyle().FramePadding.X * 2);
         if (Button("Appearance")) OpenAppearance();
-        bool edit = ImGui.Checkbox("Show in crafting logs and during synthesis", ref config.AutoShow);
+        bool edit = ImGui.Checkbox("Show in log and during synthesis", ref config.AutoShow);
         edit |= ImGui.Checkbox("Replace Synthesize with Start Crafting", ref config.ReplaceSynthesize);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Use Craft Pivot's food, medicine, repeat count and Auto settings from the crafting log.");
         if (ImGui.Checkbox("Progress only", ref config.ProgressOnly))
@@ -412,7 +422,7 @@ public sealed partial class Plugin
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Repair equipped gear below the minimum. Broken gear always blocks crafting.");
         if (config.RepairGear)
         {
-            ImGui.SetNextItemWidth(Unit * 10);
+            ControlWidth("Minimum condition", 10);
             edit |= ImGui.SliderInt("Minimum condition", ref config.RepairBelow, 1, 100, "%d%%", ImGuiSliderFlags.AlwaysClamp);
             edit |= ImGui.Checkbox("Use nearby NPC mender", ref config.RepairAtMender);
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Walk to a visible mender within 60 yalms using Mapping The Realm. Stay there after repairs.");
@@ -421,9 +431,9 @@ public sealed partial class Plugin
         ImGui.EndDisabled();
         Divider();
         edit |= ImGui.Checkbox("Learn from observed conditions", ref config.Learn);
-        edit |= ImGui.Checkbox("Expanded expert search (experimental)", ref config.ExperimentalExpertSearch);
+        edit |= ImGui.Checkbox("Expanded expert search", ref config.ExperimentalExpertSearch);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("The five strategies focus on progress, Inner Quiet,\n" +
+            ImGui.SetTooltip("Experimental. The five strategies focus on progress, Inner Quiet,\n" +
                 "saving durability, using favorable conditions\n" +
                 "or saving delineations.\n\n" +
                 "Both modes use the same expert setup.\n" +
@@ -438,7 +448,7 @@ public sealed partial class Plugin
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("One per specialist action. Auto can spend up to five per craft.");
         if (config.Delineations) ImGui.TextColored(Colours[Tone.Streak], "Auto may spend up to 5 per craft.");
         ImGui.BeginDisabled(config.ProgressOnly);
-        ImGui.SetNextItemWidth(Unit * 11);
+        ControlWidth("Quality target", 11);
         edit |= ImGui.SliderInt("Quality target", ref config.Target, 0, 100, "%d%%", ImGuiSliderFlags.AlwaysClamp);
         ImGui.EndDisabled();
         if (ImGui.Checkbox("Generate Raphael on recipe change", ref config.AutoRaphael))
@@ -451,7 +461,7 @@ public sealed partial class Plugin
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Uses a generated rotation only when all modeled conditions reach the quality target and finish. Otherwise solves live.");
         ResultVisibility("Never show Raphael results");
         config.TimingMode = Math.Clamp(config.TimingMode, 0, Timing.Modes.Length - 1);
-        ImGui.SetNextItemWidth(Unit * 11);
+        ControlWidth("Auto timing", 11);
         if (ImGui.BeginCombo("Auto timing", Timing.Modes[config.TimingMode]))
         {
             for (int i = 0; i < Timing.Modes.Length; i++)
@@ -460,7 +470,7 @@ public sealed partial class Plugin
         }
         if (config.TimingMode == 1)
         {
-            ImGui.SetNextItemWidth(Unit * 11);
+            ControlWidth("Minimum interval", 11);
             edit |= ImGui.SliderInt("Minimum interval", ref config.IntervalMs, 0, 10000, "%d ms", ImGuiSliderFlags.AlwaysClamp);
         }
         if (config.TimingMode == 2) ImGui.TextDisabled("2s for most buffs, 3s for other actions.");
