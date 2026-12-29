@@ -10,6 +10,7 @@ public sealed unsafe partial class Plugin
     private int? craftLimit;
     private uint countRecipe;
     private int countEdit;
+    private long nextLayoutWarning;
 
     private int? AvailableCrafts(Preview recipe)
     {
@@ -43,7 +44,7 @@ public sealed unsafe partial class Plugin
             if (button == null || button->OwnerNode == null) return;
             var node = &button->OwnerNode->AtkResNode;
             if (!node->IsVisible() || node->Height == 0) return;
-            float zoom = addon->GetScale();
+            float zoom = BatchCount.RowScale(0, 0, node->Transform.M11, addon->GetScale());
             var row = BatchCount.CosmicRow(addon->X, node->ScreenX, zoom);
             if (row is not { } bounds) return;
             DrawLogControls(recipe, addon, null, node, zoom, bounds.X, bounds.Width);
@@ -59,9 +60,21 @@ public sealed unsafe partial class Plugin
         var left = &trial->OwnerNode->AtkResNode;
         var middle = &quick->OwnerNode->AtkResNode;
         var right = &start->OwnerNode->AtkResNode;
-        float scale = addon->GetScale();
-        if (!left->IsVisible() || !middle->IsVisible() || !right->IsVisible() ||
-            !BatchCount.Fits(left->ScreenX, left->Width, middle->ScreenX, right->ScreenX, scale)) return;
+        float localGap = left->ParentNode == right->ParentNode ? right->X - left->X : 0;
+        float scale = BatchCount.RowScale(right->ScreenX - left->ScreenX, localGap,
+            middle->Transform.M11, addon->GetScale());
+        if (!left->IsVisible() || !middle->IsVisible() || !right->IsVisible()) return;
+        if (!BatchCount.Fits(left->ScreenX, left->Width, middle->ScreenX, right->ScreenX, scale))
+        {
+            long now = Environment.TickCount64;
+            if (now >= nextLayoutWarning)
+            {
+                nextLayoutWarning = now + 30000;
+                this.log.Warning($"Batch controls skipped. Zoom={addon->GetScale()} Scale={scale} LocalGap={localGap} " +
+                    $"TrialX={left->ScreenX} TrialWidth={left->Width} QuickX={middle->ScreenX} StartX={right->ScreenX}");
+            }
+            return;
+        }
         float x = left->ScreenX + left->Width * scale;
         DrawLogControls(recipe, addon, quick, middle, scale, x, right->ScreenX - x);
     }
@@ -69,7 +82,7 @@ public sealed unsafe partial class Plugin
     private void DrawLogControls(Preview recipe, AtkUnitBase* addon, AtkComponentButton* quick,
         AtkResNode* anchor, float scale, float x, float width)
     {
-        float height = Math.Max(anchor->Height, (ushort)22) * scale;
+        float height = MathF.Ceiling(Math.Max(anchor->Height, (ushort)22) * scale) + 4;
         var pos = ImGui.GetMainViewport().Pos + new Vector2(x, anchor->ScreenY + (anchor->Height * scale - height) / 2);
         var size = new Vector2(width, height);
         // Yield to a game dialog or another addon covering the same spot.
@@ -89,9 +102,7 @@ public sealed unsafe partial class Plugin
             if (!ImGui.Begin("##CraftPivotBatch", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoBackground |
                 ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoFocusOnAppearing |
                 ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoScrollWithMouse)) return;
-            // The Cosmic anchor is the full Start button, not the smaller Quick button.
-            float center = quick == null ? pos.Y + height * .5f
-                : anchor->ScreenY + Math.Min(anchor->Height * .5f, 10f) * scale + ImGui.GetMainViewport().Pos.Y;
+            float center = pos.Y + height * .5f;
             if (quick != null)
             {
                 // Only the regular log needs its full-size Quick Synthesis button covered.
@@ -100,12 +111,11 @@ public sealed unsafe partial class Plugin
                     new Vector2(Math.Min(pos.X + width, left + anchor->Width * scale), center + 11 * scale),
                     0xFF292929, 5 * scale);
             }
-            float unit = quick == null ? scale : Math.Min(width / 126f, height / 20f);
+            float unit = quick == null ? scale : Math.Min(width / 126f, scale);
             ImGui.SetWindowFontScale(11.8f * unit / Unit);
             float padding = (quick == null ? 4.5f : 3f) * unit;
             float h = Unit + 2 * padding;
-            float top = quick == null ? BatchCount.CenteredTop(center, h) - ImGui.GetWindowPos().Y
-                : center - pos.Y - h / 2;
+            float top = BatchCount.CenteredTop(center, h) - ImGui.GetWindowPos().Y;
             ImGui.SetCursorPos(new Vector2(2 * unit, Math.Max(0, top)));
             ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(2 * unit, 0));
             ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(unit, padding));

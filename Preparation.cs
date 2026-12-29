@@ -48,8 +48,17 @@ internal static class BatchCount
         return scale > 0 && x >= logX ? (x, width) : null;
     }
 
+    // Screen coordinates include the parent transforms and global UI scale.
+    // Prefer the measured distance between siblings over the addon zoom.
+    internal static float RowScale(float screenGap, float localGap, float transform, float zoom)
+    {
+        float measured = localGap > 0 ? screenGap / localGap : 0;
+        if (measured is >= .25f and <= 10f) return measured;
+        return transform is >= .25f and <= 10f ? transform : zoom;
+    }
+
     internal static bool Fits(float left, float leftWidth, float quick, float right, float scale) =>
-        scale > 0 && leftWidth > 0 && quick >= left + leftWidth * scale - scale && quick < right &&
+        scale > 0 && leftWidth > 0 && quick >= left + leftWidth * scale - Math.Max(1f, scale) && quick < right &&
         (right - left) / scale - leftWidth is >= 112 and <= 240;
 }
 

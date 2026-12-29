@@ -25,6 +25,20 @@ static class PreparationChecks
                 r.Width == 110 * scale, "Cosmic quantity row stays left of Start Crafting at game scale");
             check(BatchCount.Fits(31 * scale, 35, 92 * scale, 206 * scale, scale), "buttons fit at game scale");
         }
+        for (int percent = 50; percent <= 300; percent++)
+        foreach (float global in new[] { 1f, 1.5f, 2f, 3f })
+        {
+            float zoom = percent / 100f, rendered = zoom * global;
+            float trialX = 44, quickX = MathF.Round(trialX + 61 * rendered);
+            float startX = MathF.Round(trialX + 175 * rendered);
+            float measured = BatchCount.RowScale(startX - trialX, 175, 1, zoom);
+            check(BatchCount.Fits(trialX, 35, quickX, startX, measured) &&
+                Math.Abs(measured - rendered) * 35 < .2f, "scaled trial boundary and visible controls");
+            check(BatchCount.RowScale(0, 0, rendered, zoom) == rendered, "Cosmic uses screen transform");
+        }
+        check(BatchCount.RowScale(305, 175, 1, 1) is > 1.74f and < 1.75f &&
+            BatchCount.Fits(44, 35, 150, 349, BatchCount.RowScale(305, 175, 1, 1)), "large log screenshot");
+        check(BatchCount.RowScale(0, 0, 0, 1.25f) == 1.25f, "fallback for missing transform");
         check(BatchCount.CosmicRow(30, 40, 1) == null && BatchCount.CosmicRow(30, 489, 0) == null,
             "skip a Cosmic row until the start button has valid coordinates");
         check(!BatchCount.Fits(31, 35, 92, 130, 1) && !BatchCount.Fits(0, 0, 0, 0, 0), "invalid layout falls back");

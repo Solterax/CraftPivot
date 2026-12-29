@@ -3,7 +3,7 @@
     "Author": "Solterax",
     "Name": "Craft Pivot",
     "InternalName": "CraftPivot",
-    "AssemblyVersion": "0.20.33.0",
+    "AssemblyVersion": "0.20.34.0",
     "Description": "Start Crafting supports a repeat count and saved inventory food and medicine. Compare a local Raphael CLI macro in /craftpivot raphael and choose fastest, custom or macro timing. Open a normal or Cosmic recipe to preview it. Use next step executes one suggestion during synthesis. Compares touch combos with condition opportunities and lets you cap each Stellar action per craft. Use /craftpivot for settings and Appearance, /craftpivot stats for conditions and activity, or /craftpivot perf for performance. Specialist delineation spending is opt-in. Experimental estimates. Start Auto for one craft or follow suggestions manually. Use /craftpivot stop to stop.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/Solterax/CraftPivot",
@@ -19,9 +19,9 @@
     "LoadPriority": 0,
     "Punchline": "Recalculate crafting rotations after every step, including Cosmic Exploration.",
     "AcceptsFeedback": true,
-    "LastUpdate": "1798509283",
-    "Changelog": "Closing the normal or Cosmic crafting log now closes attached Settings and hides the idle overlay. Standalone Settings still work through /craftpivot.",
-    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.20.33/CraftPivot-plugin.zip",
-    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.20.33/CraftPivot-plugin.zip"
+    "LastUpdate": "1798509505",
+    "Changelog": "Quick Synthesis and batch quantity controls now follow the on-screen button spacing and scale. Improved alignment for normal and Cosmic crafting logs.",
+    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.20.34/CraftPivot-plugin.zip",
+    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.20.34/CraftPivot-plugin.zip"
   }
 ]
