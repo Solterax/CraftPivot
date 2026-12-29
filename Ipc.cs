@@ -145,7 +145,7 @@ public sealed unsafe partial class Plugin
         var craft = context.Live && !transitioning && !resultRecorded ? snapshot : null;
         var plan = craft != null && pending is { IsCompletedSuccessfully: true } ? pending.Result : null;
         var move = plan?.Moves.FirstOrDefault() ?? Move.None;
-        var usable = mission.Usable(id, OptionsFor(id)?.MiracleLimit(config.Miracle, 1) ?? config.Miracle, SteadyCap(id));
+        var usable = mission.Usable(id, MiracleCap(id), SteadyCap(id));
         return JsonSerializer.Serialize(new
         {
             IsBusy = IpcBusy,

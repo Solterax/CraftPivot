@@ -508,19 +508,15 @@ public sealed partial class Plugin
             book.CachedRead(row, mode, (int)c, false, config.Learn).Used.ToArray()).ToArray()).ToArray();
         var recipe = new MacroInput((uint)recipeId, row.Name, r with { Target = maximumQuality },
             0, r.Level, row.Expert, 0, 0, s.Q);
-        int delay = OptionsFor((uint)recipeId)?.MinStepsBeforeMiracle ?? 0;
-        int allowance = s.Step <= delay
-            ? mission.Usable((uint)recipeId, MiracleCap((uint)recipeId) - miracles.Used, 0).Miracles
-            : s.Miracles;
         var input = new SimulationInput(recipe, r.Target, requiredQuality, row.Flags, rates,
             r.Target > 0 && config.PreferRaphael ? macro : null, config.ExperimentalExpertSearch, config.Delineations,
-            s.Special.Stock, allowance, s.Charges, config.TimingMode, config.IntervalMs,
+            s.Special.Stock, s.Miracles, s.Charges, config.TimingMode, config.IntervalMs,
             FinishForecast.Samples, Random.Shared.Next(int.MaxValue - FinishForecast.Samples), config.EndCraftIfStalled);
         s.Special = s.Special with { Observations = Math.Max(1, 3 - observationsUsed) };
         bool resin = recipeId == 37987 && MiracleCap((uint)recipeId) == 1 &&
-            (allowance == 1 || miracles.Used == 1 || s.MiracleActive);
+            (s.Miracles == 1 || miracles.Used == 1 || s.MiracleActive);
         var start = new Continuation(s, SimulationBatch.Decision.From(plan), observeRun, seconds * 1000,
-            resin, config.Delineations && quickAvailable, delay);
+            resin, config.Delineations && quickAvailable);
         return new LiveProjection(input, start, token);
     }
 

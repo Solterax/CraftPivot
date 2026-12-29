@@ -51,7 +51,6 @@ static bool TryIceBatch(IDalamudPluginInterface pi, uint recipeId, int count, bo
     {
         MaxMaterialMiracle = 1,
         MaxStellarSteadyHand = 0,
-        MinStepsBeforeMiracle = 5,
         ProgressOnly = progressOnly,
         FoodId = 0u,
         MedicineId = 0u,
@@ -61,13 +60,14 @@ static bool TryIceBatch(IDalamudPluginInterface pi, uint recipeId, int count, bo
 }
 ```
 
+From 0.20.37, Craft Pivot chooses when to use Material Miracle based on the craft state. Older requests that specify a delay still work, and the delay is ignored.
+
 Pass a JSON object. Every field is optional. Missing and null fields inherit the saved setting. An empty object behaves like `StartCrafting`. Malformed JSON, unknown fields, invalid types and out-of-range values return false. Overrides last until completion, cancellation or interruption and never write plugin settings.
 
 | Field | Type | Behaviour |
 | --- | --- | --- |
 | `MaxMaterialMiracle` | `int?` | 0 to 5 per craft. Zero disables it. |
 | `MaxStellarSteadyHand` | `int?` | 0 to 5 per craft. Zero disables it. Both limits respect remaining charges and mission reserves. |
-| `MinStepsBeforeMiracle` | `int?` | Nonnegative completed steps per craft. Five permits the first use at step 6. Defaults to zero. |
 | `ProgressOnly` | `bool?` | True skips quality. False restores normal recipe rules, including automatic progress only for ordinary non-HQ items. A mandatory minimum still determines actual success. |
 | `FoodId`, `MedicineId` | `uint?` | Raw Item row IDs below 1,000,000. Positive IDs enable that slot for this batch. Zero skips that slot even when saved supplies are enabled. |
 | `FoodHq`, `MedicineHq` | `bool?` | True selects HQ, false selects NQ. Omit to use the saved quality flag for the slot. |

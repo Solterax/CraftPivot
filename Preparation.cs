@@ -160,7 +160,6 @@ internal sealed record BatchOptions
 {
     public int? MaxMaterialMiracle { get; init; }
     public int? MaxStellarSteadyHand { get; init; }
-    public int? MinStepsBeforeMiracle { get; init; }
     public bool? ProgressOnly { get; init; }
     public uint? FoodId { get; init; }
     public bool? FoodHq { get; init; }
@@ -182,7 +181,7 @@ internal sealed record BatchOptions
         {
             var options = System.Text.Json.JsonSerializer.Deserialize<BatchOptions>(json, Json);
             return options is { MaxMaterialMiracle: not (< 0 or > 5), MaxStellarSteadyHand: not (< 0 or > 5),
-                MinStepsBeforeMiracle: not < 0, FoodId: not >= Supply.Hq, MedicineId: not >= Supply.Hq }
+                FoodId: not >= Supply.Hq, MedicineId: not >= Supply.Hq }
                 ? options : null;
         }
         catch (System.Text.Json.JsonException) { return null; }
@@ -196,8 +195,10 @@ internal sealed record BatchOptions
         return item + ((hq ?? (saved >= Supply.Hq)) ? Supply.Hq : 0);
     }
 
-    internal int MiracleLimit(int saved, int step) =>
-        step <= (MinStepsBeforeMiracle ?? 0) ? 0 : MaxMaterialMiracle ?? saved;
+    // Accept old v0.20.36 payloads without storing or applying their delay.
+    [System.Text.Json.Serialization.JsonInclude]
+    [System.Text.Json.Serialization.JsonPropertyName("MinStepsBeforeMiracle")]
+    private int? LegacyDelay { set { } }
 }
 
 internal sealed class Preparation(Preview recipe, ulong character, Supply? food, Supply? medicine, bool useAuto, long now, int count, TrialSettings? trial = null)

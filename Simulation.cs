@@ -65,7 +65,7 @@ internal sealed record TrialTotals(int Done = 0, int Success = 0, int Target = 0
 
 // Only the first move is fixed. Subsequent choices use the simulated state.
 internal sealed record Continuation(State Start, SimulationBatch.Decision First, int Waits,
-    int MiracleMs, bool Resin, bool QuickAvailable, int MinStepsBeforeMiracle = 0);
+    int MiracleMs, bool Resin, bool QuickAvailable);
 
 internal sealed record FinishForecast(int Done = 0, int Success = 0, int Max = 0, long Quality = 0, int Actions = 0)
 {
@@ -210,22 +210,16 @@ internal static class Simulation
         var extra = new Random(seed ^ 0x7842af33);
         int waits = live?.Waits ?? 0, heart = 0, quick = 0, observations = 0, remainingMs = live?.MiracleMs ?? 0;
         int actionsUsed = 0;
-        int deferred = live == null ? 0 : input.Miracles - s.Miracles;
         var risk = new ExpertRisk(recipe.Expert ? ExpertRisk.Objective(r, input.Minimum) : input.Minimum);
         Move[]? tail = null;
         Trial End(TrialOutcome outcome) => new(outcome, Math.Min(s.Q, recipe.Stats.Target),
             live == null ? s.Step - 1 : actionsUsed + (outcome is TrialOutcome.Success or TrialOutcome.BelowMinimum ? 1 : 0),
-            heart, quick, observations, input.Miracles - s.Miracles - deferred, input.Charges - s.Charges);
+            heart, quick, observations, input.Miracles - s.Miracles, input.Charges - s.Charges);
         for (; actionsUsed < 150 && s.Step <= 110; actionsUsed++)
         {
             token.ThrowIfCancellationRequested();
             if (live != null)
             {
-                if (deferred > 0 && s.Step > live.MinStepsBeforeMiracle)
-                {
-                    s.Miracles += deferred;
-                    deferred = 0;
-                }
                 // Activate already decrements stock and consumes the corresponding permission.
                 // Quick Innovation can become available again when ordinary Innovation expires.
                 if (actionsUsed > 0)

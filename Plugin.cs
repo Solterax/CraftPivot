@@ -285,7 +285,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         s.CanFree = Solver.Unlocked(Move.Perfection, level) && !s.Free && actions[2] != 0 && am->GetActionStatus(ActionType.CraftAction, actions[2]) == 0;
         // Record raw changes first. A reserved charge has not been consumed.
         (s.Miracles, s.Charges) = mission.Usable(id,
-            miracles.Available(observedMission?.Miracle, OptionsFor(id)?.MiracleLimit(config.Miracle, step) ?? config.Miracle),
+            miracles.Available(observedMission?.Miracle, MiracleCap(id)),
             steady.Available(observedMission?.Steady, SteadyCap(id)));
         s.DutyUsed = miracles.Used > 0 || steady.Used > 0;
         s.Special = Availability(job, level, inv, am, s);
