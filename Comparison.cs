@@ -193,7 +193,7 @@ public sealed unsafe partial class Plugin
         if (done.Exception is { } error) { generationError = error.GetBaseException().Message; return; }
         macro = done.Result;
         // A new macro can supersede an in-flight live search, but never a sent action.
-        if (config.PreferRaphael && recipeId == macro.Input.Id && snapshot != null && !auto.Waiting)
+        if (config.PreferRaphael && recipeId == macro.Input.Id && snapshot is { R.Target: > 0 } && !auto.Waiting)
         {
             cancel?.Cancel();
             cancel?.Dispose();

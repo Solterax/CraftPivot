@@ -324,6 +324,22 @@ public sealed partial class Plugin
         bool edit = ImGui.Checkbox("Show in crafting logs and during synthesis", ref config.AutoShow);
         edit |= ImGui.Checkbox("Replace Synthesize with Start Crafting", ref config.ReplaceSynthesize);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Use Craft Pivot's food, medicine, repeat count and Auto settings from the crafting log.");
+        if (ImGui.Checkbox("Progress only", ref config.ProgressOnly))
+        {
+            previous = null;
+            ResetForecastDisplay();
+            edit = true;
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Ordinary non-HQ items use progress only automatically.\nEnable to skip quality on every recipe, including collectables and expert crafts.");
+        if (config.ProgressOnly)
+            ImGui.TextColored(Colours[Tone.Streak], "Missing mandatory quality fails the craft.");
+        else if (CurrentRecipe != 0 && data.GetExcelSheet<Lumina.Excel.Sheets.Recipe>().TryGetRow(CurrentRecipe, out var selected) &&
+            !QualityPolicy.Matters(selected, context.Selection?.Cosmic == true || CosmicRecipe(CurrentRecipe)))
+        {
+            Right(ImGui.CalcTextSize("Automatic for this recipe").X);
+            ImGui.TextColored(Muted, "Automatic for this recipe");
+        }
         edit |= ImGui.Checkbox("End craft if stalled", ref config.EndCraftIfStalled);
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("If the solver has no plan, finish progress when possible.\nBelow the required quality, the craft fails and the batch stops.");
@@ -361,8 +377,10 @@ public sealed partial class Plugin
         edit |= ImGui.Checkbox("Use Crafter's Delineations", ref config.Delineations);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("One per specialist action. Auto can spend up to five per craft.");
         if (config.Delineations) ImGui.TextColored(Colours[Tone.Streak], "Auto may spend up to 5 per craft.");
+        ImGui.BeginDisabled(config.ProgressOnly);
         ImGui.SetNextItemWidth(Unit * 11);
         edit |= ImGui.SliderInt("Quality target", ref config.Target, 0, 100, "%d%%", ImGuiSliderFlags.AlwaysClamp);
+        ImGui.EndDisabled();
         if (ImGui.Checkbox("Generate Raphael on recipe change", ref config.AutoRaphael))
         {
             requested = 0;
@@ -490,7 +508,7 @@ public sealed partial class Plugin
         var recipe = new MacroInput((uint)recipeId, row.Name, r with { Target = maximumQuality },
             0, r.Level, row.Expert, 0, 0, s.Q);
         var input = new SimulationInput(recipe, r.Target, requiredQuality, row.Flags, rates,
-            config.PreferRaphael ? macro : null, config.ExperimentalExpertSearch, config.Delineations,
+            r.Target > 0 && config.PreferRaphael ? macro : null, config.ExperimentalExpertSearch, config.Delineations,
             s.Special.Stock, s.Miracles, s.Charges, config.TimingMode, config.IntervalMs,
             FinishForecast.Samples, Random.Shared.Next(int.MaxValue - FinishForecast.Samples), config.EndCraftIfStalled);
         s.Special = s.Special with { Observations = Math.Max(1, 3 - observationsUsed) };
@@ -564,6 +582,8 @@ public sealed partial class Plugin
         DrawConditionOdds();
         var plan = pending is { IsCompletedSuccessfully: true } ? pending.Result : null;
         DrawFinishForecast(r, s, plan);
+        if (r.Target == 0 && s.Q < requiredQuality)
+            ImGui.TextColored(Bad, $"Progress only   ·   {requiredQuality:N0} quality required");
         if (plan != null)
         {
             if (plan.FromRaphael) ImGui.TextColored(Good, "Raphael   ·   Target guaranteed in simulation");
@@ -577,7 +597,7 @@ public sealed partial class Plugin
                 else if (plan.Moves.Length == 1) ImGui.TextColored(Colours[Tone.Streak], "Finishing below the quality target.");
                 else ImGui.TextDisabled("Below target. Completion takes priority.");
             }
-            if (s.Combo != Move.None)
+            if (r.Target > 0 && s.Combo != Move.None)
             {
                 bool keep = s.Combo == Move.Touch ? next is Move.Standard or Move.Refined : next == Move.Advanced;
                 ImGui.TextDisabled(keep ? "Continue the touch combo." : "Break the touch combo.");

@@ -56,8 +56,7 @@ public sealed unsafe partial class Plugin
         var recipe = data.GetExcelSheet<Recipe>().GetRow(input.Id);
         SelectSimulationQuality(recipe, r.Target);
         input = input with { Initial = simulationQuality.Value };
-        bool hasQuality = recipe.CanHq || recipe.ItemResult.Value.AlwaysCollectable || recipe.Number == 0;
-        int target = hasQuality ? Math.Max(minimum, r.Target * config.Target / 100) : minimum;
+        int target = QualityPolicy.Target(recipe, preview.Cosmic || CosmicRecipe(input.Id), r.Target, config.Target, config.ProgressOnly);
         // Read a private copy of the probabilities without recording a synthetic recipe or step.
         var history = new ConditionBook([.. config.History]);
         var row = history.Find((int)input.Id, input.Name, flags, input.Expert, r.Level >= 63);
@@ -69,7 +68,7 @@ public sealed unsafe partial class Plugin
         var duty = preview.Cosmic && r.Level >= 90 ? mission : default;
         var available = duty.Usable(input.Id, config.Miracle, config.Steady);
         return new(input, target, minimum, flags, rates,
-            config.PreferRaphael && macro?.Input == input ? macro : null,
+            target > 0 && config.PreferRaphael && macro?.Input == input ? macro : null,
             config.ExperimentalExpertSearch, specialist, stock,
             available.Miracles, available.Steady,
             config.TimingMode, config.IntervalMs, count, Random.Shared.Next(int.MaxValue - Simulation.MaxCount), config.EndCraftIfStalled);
@@ -190,6 +189,7 @@ public sealed unsafe partial class Plugin
         var result = Volatile.Read(ref totals);
         Divider();
         ImGui.TextWrapped(input.Recipe.Name);
+        if (input.Target == 0) ImGui.TextDisabled("Progress only");
         string status = Simulating ? "Simulating" : result.Done == input.Count ? "Complete" : "Partial results";
         if (simulationReused) status = "Cached";
         Pair(status, $"{result.Done:N0} / {input.Count:N0}", Gold, Ink);
@@ -202,7 +202,7 @@ public sealed unsafe partial class Plugin
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Reached the required progress and mandatory quality.");
         Pair("Unsuccessful crafts", $"{result.Done - result.Success:N0}", Ink, result.Success == n ? Muted : Bad);
         if (input.Target > 0) Pair($"Target quality   {input.Target:N0}", Rate(result.Target), Ink, Gold);
-        if (input.Recipe.Stats.Target > 0)
+        if (input.Target > 0 && input.Recipe.Stats.Target > 0)
         {
             Pair($"Max quality   {input.Recipe.Stats.Target:N0}", Rate(result.Max), Ink, Good);
             Pair("Average quality", $"{result.Quality / n:N0}", Ink, Ink);
@@ -221,7 +221,7 @@ public sealed unsafe partial class Plugin
                     Pair("Material Miracle / Steady Hand uses", $"{result.Miracles} / {result.Steady}", Ink, Muted);
                 Pair("Finished below minimum", result.BelowMinimum.ToString("N0"), Ink, result.BelowMinimum > 0 ? Bad : Muted);
                 Pair("Stalled / blocked / step limit", $"{result.Done - result.Success - result.BelowMinimum - result.Blocked - result.Limited} / {result.Blocked} / {result.Limited}", Ink, Muted);
-                if (input.Recipe.Expert) Pair("Expert search", input.Expanded ? "Expanded" : "Default", Ink, Muted);
+                if (input.Target > 0 && input.Recipe.Expert) Pair("Expert search", input.Expanded ? "Expanded" : "Default", Ink, Muted);
                 Pair("Raphael rotation", input.Rotation != null ? "Checked" : "None", Ink, Muted);
                 ImGui.TextWrapped("Each attempt starts with the same resources. Averages include unfinished crafts. Results are estimates and do not count toward your activity history.");
             }

@@ -64,6 +64,10 @@ Craft Pivot verifies condition and spiritbond changes before resuming the recipe
 
 Set a personal quality target from 0% to 100%. If the target becomes unreachable, Craft Pivot still tries to finish. It checks immediate synthesis moves, then searches again with progress as the priority. Auto can switch to an available finish when an action stays unavailable.
 
+**Progress only** automatically applies to ordinary recipes that cannot produce HQ items, such as housing furnishings. Collectables, Firmament crafts, Cosmic missions, expert recipes and recipes with mandatory quality keep quality planning by default. Turn on **Settings > Progress only** to force progress on every recipe. This bypasses quality rotations, including Raphael, in live advice, Auto, forecasts and simulations. Raphael remains available for comparisons. Your saved quality target returns when you turn the setting off.
+
+**Warning** The game still enforces mandatory quality. Finishing below it fails the craft and stops the batch. Collectable rewards can also be reduced or lost.
+
 **End craft if stalled** is on by default. When the solver returns no plan, Craft Pivot looks for a legal way to complete progress without spending duty charges or delineations. Auto executes it and manual mode shows the action for confirmation. Finishing below mandatory quality fails the craft and stops a batch. Clear the setting to leave stalled crafts for manual recovery. A solver error or temporary animation lock does not trigger this option.
 
 When Byregot's Blessing would consume Inner Quiet before further touches, the solver also checks a finishing route that holds it. It keeps the stacks when that route projects at least as much capped quality without spending extra Stellar charges. An immediate cap can still take priority.

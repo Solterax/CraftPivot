@@ -24,6 +24,7 @@ public class Config : IPluginConfiguration
     public bool AutoRaphael;
     public bool NeverShowRaphaelResult;
     public bool PreferRaphael = true;
+    public bool ProgressOnly;
     public bool ExperimentalExpertSearch;
     public int TimingMode;
     public int IntervalMs = 2500;
@@ -72,6 +73,14 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     private LiveProjection? finishEstimate;
     private bool quickAvailable;
     private int maximumQuality;
+    private HashSet<uint>? cosmicRecipes;
+    private bool CosmicRecipe(uint id)
+    {
+        cosmicRecipes ??= data.GetExcelSheet<WKSMissionRecipe>()
+            .SelectMany(row => row.Recipe.ToArray().Select(entry => entry.RowId))
+            .Where(recipe => recipe != 0).ToHashSet();
+        return cosmicRecipes.Contains(id);
+    }
     private long nextRead, changed;
     private Move[]? previous;
     private int previousStep;
@@ -228,12 +237,11 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                 resultRecorded = true;
             }
             ConfirmCraft(id, success);
-            bool qualityApplies = recipe.CanHq || recipe.ItemResult.Value.AlwaysCollectable || recipe.Number == 0 || requiredQuality > 0;
+            bool qualityApplies = QualityPolicy.Matters(recipe, CosmicRecipe(id));
             activity.Finish((int)id, v[5].Int >= goal && v[9].Int >= requiredQuality, v[9].Int, qualityApplies ? quality : 0);
             return null;
         }
-        int target = Math.Max((int)recipe.RequiredQuality, quality * config.Target / 100);
-        if (!recipe.CanHq && !recipe.ItemResult.Value.AlwaysCollectable && recipe.Number != 0) target = (int)recipe.RequiredQuality;
+        int target = QualityPolicy.Target(recipe, CosmicRecipe(id), quality, config.Target, config.ProgressOnly);
         var inv = InventoryManager.Instance();
         var r = Stats(recipe, table, level, job, ps, inv, (int)player.MaxCp, goal, target, durability);
         if (r.BaseP <= 0 || r.BaseQ <= 0) return null;
@@ -337,7 +345,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                         lastExpertStep = input.S;
                     }
                     int waits = observeRun;
-                    var transitions = expert && !resin && ExpertRisk.Eligible(input.R, input.S, required)
+                    var transitions = input.R.Target > 0 && expert && !resin && ExpertRisk.Eligible(input.R, input.S, required)
                         ? ConditionBook.All.Select(c => c == input.S.Condition ? odds : book.CachedRead(live!, 0, (int)c, false, config.Learn).Used).ToArray()
                         : null;
                     var rerolls = transitions != null && input.S.Special.Can(Move.CarefulObservation)
@@ -352,14 +360,16 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                     {
                         long start = System.Diagnostics.Stopwatch.GetTimestamp();
                         long before = GC.GetAllocatedBytesForCurrentThread();
-                        measure.Stage = "Checking Raphael rotation";
-                        var result = ReliableRotation.Choose(rotation, activeRecipe, input.R, input.S, flags, expert, token);
-                        if (result == null && expert)
+                        bool progressOnly = input.R.Target == 0;
+                        measure.Stage = progressOnly ? "Planning progress" : "Checking Raphael rotation";
+                        var result = progressOnly ? Solver.ProgressRoute(input.R, input.S, 0, token)
+                            : ReliableRotation.Choose(rotation, activeRecipe, input.R, input.S, flags, expert, token);
+                        if (!progressOnly && result == null && expert)
                         {
                             measure.Stage = "Planning expert craft";
                             result = Expert.PlanStep(input.R, expertState, required, odds, rerollOdds, tail, waits, token, resin, transitions, rerolls, tuning);
                         }
-                        else if (result == null)
+                        else if (!progressOnly && result == null)
                         {
                             measure.Stage = "Solving rotation";
                             var plan = (resin ? Resin.Project(input.R, input.S, token, odds) : null) ?? Solver.Solve(input.R, input.S, token, tail);
@@ -372,7 +382,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                             measure.Stage = "Finding a safe finish";
                             result = Completion.Ensure(input.R, input.S, result, required, token);
                         }
-                        result = Completion.OnStall(input.R, input.S, result, finishStalls, token);
+                        if (!progressOnly) result = Completion.OnStall(input.R, input.S, result, finishStalls, token);
                         measure.Us = (long)System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMicroseconds;
                         measure.Bytes = GC.GetAllocatedBytesForCurrentThread() - before;
                         return result;

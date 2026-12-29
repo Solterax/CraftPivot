@@ -240,8 +240,10 @@ internal static class Simulation
                 try
                 {
                     bool share = false;
-                    var plan = ReliableRotation.Choose(input.Rotation, recipe.Id, r, s, input.Flags, recipe.Expert, token);
-                    if (plan == null && recipe.Expert)
+                    bool progressOnly = r.Target == 0;
+                    var plan = progressOnly ? Solver.ProgressRoute(r, s, 0, token)
+                        : ReliableRotation.Choose(input.Rotation, recipe.Id, r, s, input.Flags, recipe.Expert, token);
+                    if (!progressOnly && plan == null && recipe.Expert)
                     {
                         bool hard = !resin && ExpertRisk.Eligible(r, s, input.Minimum);
                         bool reroll = s.Special.Can(CarefulObservation);
@@ -249,7 +251,7 @@ internal static class Simulation
                             token, resin, hard ? rates : null, hard && reroll ? rerolls : null,
                             input.Expanded ? 0 : ExpertRisk.Classic);
                     }
-                    else if (plan == null)
+                    else if (!progressOnly && plan == null)
                     {
                         plan = (resin ? Resin.Project(r, s, token, rates[c]) : null) ?? Solver.Solve(r, s, token, tail);
                         plan = Lookahead.Choose(r, s, plan, rates[c], input.Minimum);
@@ -259,7 +261,7 @@ internal static class Simulation
                         share = ReferenceEquals(ordinary, plan);
                         plan = Completion.Ensure(r, s, plan, input.Minimum, token);
                     }
-                    plan = Completion.OnStall(r, s, plan, input.EndCraftIfStalled, token);
+                    if (!progressOnly) plan = Completion.OnStall(r, s, plan, input.EndCraftIfStalled, token);
                     decision = SimulationBatch.Decision.From(plan);
                     // Only alias ordinary decisions where Improve cannot spend a delineation.
                     if (share && s.Special != default)
@@ -308,7 +310,7 @@ internal static class Simulation
                 ? decision.Recheck && risk.Allowed(r, s, move) &&
                   risk.Apply(r, s, move, roll, out next, out var needsBuff) && !needsBuff
                 : Solver.Advance(r, s, Solver.Skills[(int)move - 1], out next, replay: decision.FromRaphael);
-            if (!valid || !Completion.Allowed(r, next, decision.FinishStall ? 0 : input.Minimum)) return End(TrialOutcome.Blocked);
+            if (!valid || !Completion.Allowed(r, next, r.Target == 0 || decision.FinishStall ? 0 : input.Minimum)) return End(TrialOutcome.Blocked);
             if (move == Eye) next.Q = recipe.Stats.Target;
             waits = Expert.CountWaits(s, next, waits);
             tail = decision.Tail;

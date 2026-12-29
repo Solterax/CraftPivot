@@ -5,6 +5,13 @@ static class CompletionChecks
     internal static void Run(Action<bool, string> check)
     {
         var r = new RecipeStats(100, 315, 305, 7200, 24100, 80, 776, true, true);
+        var progress = Solver.ProgressRoute(r, new State(1, 0, 0, 80, 776, CanFree: true), 0, default);
+        check(progress is { End.P: >= 7200, End.Q: 0 } && progress.Moves.All(m =>
+            Solver.Skills[(int)m - 1].Quality == 0 && m is not (Innovation or Strides or Eye or Miracle)),
+            "progress route skips touches, quality buffs and combined quality actions");
+        var late = new State(16, 7100, 50, 5, 245, Condition.Good, IQ: 10, GS: 2, Inn: 3);
+        check(Solver.ProgressRoute(r, late, 0, default) is { Moves: [Basic], End.Q: 50 },
+            "finish immediately even on a favorable quality window");
         var last = new State(36, 7182, 19723, 5, 0);
         var rescue = Completion.Ensure(r, last, null, 0);
         check(rescue is { Moves: [Basic] } && rescue.End.P >= 7200 && rescue.End.Q == 19723, "finish resin with 5 durability and no CP");

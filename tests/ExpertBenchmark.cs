@@ -71,6 +71,15 @@ static class ExpertBenchmark
         Simulation.Run(easy, t => total = t, default);
         if (total.Done != 2 || total.Success != 2 || total.Max != 2 || total.Items != 0)
             throw new Exception($"Normal recipe failed. {total}");
+        var only = easy with { Target = 0, Rotation = new(easy.Recipe, [Eye, Basic]) };
+        if (Simulation.Attempt(only, 101) is not { Outcome: TrialOutcome.Success, Steps: 1, Quality: 0 })
+            throw new Exception("Progress mode must bypass even a guaranteed quality macro");
+        var forced = only with { Recipe = easy.Recipe with { Expert = true }, Minimum = 100, Rotation = null };
+        if (Simulation.Attempt(forced, 101) is not { Outcome: TrialOutcome.BelowMinimum, Steps: 1, Quality: 0 })
+            throw new Exception("Forced progress must respect actual failure reporting with stall recovery off");
+        if (Simulation.Attempt(forced with { Recipe = forced.Recipe with { Initial = 100 } }, 101)
+            is not { Outcome: TrialOutcome.Success, Steps: 1, Quality: 100 })
+            throw new Exception("Progress mode must retain initial quality when checking outcomes");
         var book = new ConditionBook([]);
         var row = book.Find(37987, "Archaeological Extraction Resin", 15, false, true);
         var baseBook = new ConditionBook([]);

@@ -71,7 +71,7 @@ public sealed unsafe partial class Plugin
         if (am->AnimationLock > 0) { auto.Pause($"Animation lock   {am->AnimationLock:F1}s"); return; }
         if (am->ActionQueued) { auto.Pause("Game has an action queued"); return; }
         if (am->CastActionId != 0) { auto.Pause("Cast in progress"); return; }
-        int minimum = plan.FinishStall && config.EndCraftIfStalled ? 0 : requiredQuality;
+        int minimum = x.R.Target == 0 || (plan.FinishStall && config.EndCraftIfStalled) ? 0 : requiredQuality;
         var move = plan.Moves[0];
         if (Specialist.CostsItem(move))
         {
@@ -108,7 +108,7 @@ public sealed unsafe partial class Plugin
             bool Usable(Move candidate)
             {
                 uint action = FindAction(player.ClassJob.RowId, candidate);
-                return action >= 100000 && am->GetActionStatus(ActionType.CraftAction, action) == 0;
+                return (x.R.Target > 0 || candidate != Move.Delicate) && action >= 100000 && am->GetActionStatus(ActionType.CraftAction, action) == 0;
             }
             var fallback = Completion.Immediate(x.R, x.S, minimum, Usable);
             if (fallback == null) return;
