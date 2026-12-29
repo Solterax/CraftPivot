@@ -2,7 +2,7 @@
 
 [Back to Craft Pivot](README.md) · [C# example](#example-consumer) · [Live state](#live-state) · [Simulation results](#simulation-results)
 
-Available since Craft Pivot 0.17.0. All nine calls are Dalamud functions under `CraftPivot.V1.`.
+The original API shipped in 0.17.0. Version 0.20.35 adds `IsBusy`, `SetConsumables` and `SetDutyLimits` under the same `CraftPivot.V1.` prefix. Check provider availability on older installations.
 
 **Call on the framework thread.** Use a framework update or schedule work with `IFramework.RunOnFrameworkThread`.
 Handle unavailable providers during startup, updates and unload. Catch IPC exceptions in the calling plugin and disable controls until the provider is available.
@@ -15,6 +15,9 @@ Prefix each name with `CraftPivot.V1.`. The return type is the last generic argu
 | --- | --- | --- | --- |
 | `ApiVersion` | None | `int` | Returns `1`. |
 | `GetState` | None | `string` | Read [live state](#live-state) as JSON. |
+| `IsBusy` | None | `bool` | True during preparation, maintenance, synthesis, Auto, transitions, batch pauses or an active simulation. |
+| `SetConsumables` | `bool enabled`, `uint food`, `uint medicine` | `bool` | Save both selections and toggle their use. Pass zero to retain an existing selection. |
+| `SetDutyLimits` | `int materialMiracle`, `int stellarSteadyHand` | `bool` | Save each per-craft limit from 0 to 5. Zero disables the action. Mission reserves still apply. |
 | `StartCrafting` | `uint recipeId`, `int count` | `bool` | Request 1–999 syntheses. The crafting log’s available attempts cap the batch. If the count is unavailable, Craft Pivot limits the batch to one. |
 | `StartAuto` | `uint recipeId`, `int step` | `bool` | Enable Auto for the current synthesis. |
 | `UseNextStep` | `uint recipeId`, `int step` | `bool` | Send one action and await game confirmation. |
@@ -30,6 +33,31 @@ Prefix each name with `CraftPivot.V1.`. The return type is the last generic argu
 - **Live steps.** `StartAuto` and `UseNextStep` require idle Auto and a matching live step. Send `UseNextStep` only when `NextAction` is present. Some actions leave the step number unchanged. Never send actions repeatedly from a polling loop.
 - **Confirmation.** A `true` result acknowledges a request. Check `LastResult` for the confirmed craft outcome. After `false`, refresh state before deciding whether to retry.
 - **Shared work.** The overlay and IPC callers share one craft and one simulation. `Stop` and `CancelSimulation` affect that shared work and preserve saved settings. `Stop` cannot undo a sent action or abandon a synthesis.
+
+## Start a batch
+
+Both setters change the same persistent preferences as the UI. Each call validates both arguments before saving and returns false while busy. Successful changes remain saved even if a later call fails. Read `GetState().Settings` from the JSON before changing preferences if you plan to restore them after the batch.
+
+Use the Item row ID for NQ or add 1,000,000 for HQ. Enabling supplies requires both valid selections. Inventory is checked during preparation. To disable both while keeping the saved items, call `SetConsumables(false, 0u, 0u)`.
+
+```csharp
+using Dalamud.Plugin;
+
+static bool TryBatch(IDalamudPluginInterface pi, uint recipeId, uint food, uint medicine, int count)
+{
+    const string api = "CraftPivot.V1.";
+    if (count is < 1 or > 999 || pi.GetIpcSubscriber<bool>(api + "IsBusy").InvokeFunc())
+        return false;
+    if (!pi.GetIpcSubscriber<bool, uint, uint, bool>(api + "SetConsumables")
+        .InvokeFunc(true, food, medicine)) return false;
+    // Allow one Material Miracle and two Stellar Steady Hand uses per craft.
+    if (!pi.GetIpcSubscriber<int, int, bool>(api + "SetDutyLimits").InvokeFunc(1, 2))
+        return false;
+    return pi.GetIpcSubscriber<uint, int, bool>(api + "StartCrafting").InvokeFunc(recipeId, count);
+}
+```
+
+Read `Batch.Total` for the accepted count and `Batch.Done` for completed attempts. An idle plugin can still lack a selected recipe. Check the return value of each call.
 
 ## Example consumer
 
@@ -60,6 +88,8 @@ Poll `CraftPivot.V1.GetSimulation` on later updates until `Running` is false. Ch
 
 | Fields | Meaning |
 | --- | --- |
+| `IsBusy` | Same value as the standalone busy query. |
+| `Settings` | Saved `UseSupplies`, `Food`, `Medicine`, `MaterialMiracle` and `StellarSteadyHand`. |
 | `RecipeId`, `Crafting`, `Transitioning` | Selected or active recipe and synthesis state. Recipe ID is `0` when unavailable. |
 | `Step`, `Condition` | Current step and condition name. Step is `0` without a live snapshot. |
 | `Progress`, `Goal`, `Quality`, `Target` | Current progress and quality alongside their goals. |

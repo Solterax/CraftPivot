@@ -10,6 +10,33 @@ public sealed unsafe partial class Plugin
     private bool resultRecorded;
     private readonly Stack<Action> ipcCleanup = new();
 
+    private bool IpcBusy => preparation != null || maintenance != null || context.Live ||
+        transitioning || auto.Running || Simulating;
+
+    private bool SetConsumables(bool enabled, uint food, uint medicine)
+    {
+        if (IpcBusy) return false;
+        // Zero retains the current selection so callers can toggle without replacing item IDs.
+        if (food == 0) food = config.Food;
+        if (medicine == 0) medicine = config.Medicine;
+        if ((enabled || food != 0) && LookupSupply(food)?.Status != 48 ||
+            (enabled || medicine != 0) && LookupSupply(medicine)?.Status != 49) return false;
+        if ((config.UseSupplies, config.Food, config.Medicine) == (enabled, food, medicine)) return true;
+        (config.UseSupplies, config.Food, config.Medicine) = (enabled, food, medicine);
+        pi.SavePluginConfig(config);
+        prepError = null;
+        return true;
+    }
+
+    private bool SetDutyLimits(int miracle, int steady)
+    {
+        if (IpcBusy || miracle is < 0 or > 5 || steady is < 0 or > 5) return false;
+        if ((config.Miracle, config.Steady) == (miracle, steady)) return true;
+        (config.Miracle, config.Steady) = (miracle, steady);
+        pi.SavePluginConfig(config);
+        return true;
+    }
+
     private void RegisterIpc(IFramework framework)
     {
         const string prefix = "CraftPivot.V1.";
@@ -39,6 +66,21 @@ public sealed unsafe partial class Plugin
         {
             Query("ApiVersion", () => 1);
             Query("GetState", IpcState);
+            Query("IsBusy", () => IpcBusy);
+            var suppliesGate = pi.GetIpcProvider<bool, uint, uint, bool>(prefix + "SetConsumables");
+            suppliesGate.RegisterFunc((enabled, food, medicine) =>
+            {
+                CheckThread();
+                return SetConsumables(enabled, food, medicine);
+            });
+            ipcCleanup.Push(suppliesGate.UnregisterFunc);
+            var dutyGate = pi.GetIpcProvider<int, int, bool>(prefix + "SetDutyLimits");
+            dutyGate.RegisterFunc((miracle, steady) =>
+            {
+                CheckThread();
+                return SetDutyLimits(miracle, steady);
+            });
+            ipcCleanup.Push(dutyGate.UnregisterFunc);
             Query("GetSimulation", IpcSimulation);
             Command("StartCrafting", (id, count) =>
             {
@@ -97,6 +139,9 @@ public sealed unsafe partial class Plugin
         var usable = mission.Usable(id, config.Miracle, config.Steady);
         return JsonSerializer.Serialize(new
         {
+            IsBusy = IpcBusy,
+            Settings = new { config.UseSupplies, config.Food, config.Medicine,
+                MaterialMiracle = config.Miracle, StellarSteadyHand = config.Steady },
             RecipeId = id, Crafting = context.Live, Transitioning = transitioning,
             Step = craft?.S.Step ?? 0, Condition = craft?.S.Condition.ToString(),
             Progress = craft?.S.P, Goal = craft?.R.Goal, Quality = craft?.S.Q, Target = craft?.R.Target,

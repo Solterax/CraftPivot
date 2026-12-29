@@ -10,13 +10,19 @@ using Dalamud.Plugin.Services;
 var plugin = RuntimeHelpers.GetUninitializedObject(typeof(Plugin));
 var flags = BindingFlags.Instance | BindingFlags.NonPublic;
 FieldInfo Field(string name) => typeof(Plugin).GetField(name, flags)!;
-foreach (var name in new[] { "ipcCleanup", "config", "context", "auto", "totals" })
+foreach (var name in new[] { "ipcCleanup", "config", "context", "auto", "supplies", "totals" })
     Field(name).SetValue(plugin, name == "totals" ? RuntimeHelpers.GetUninitializedObject(Field(name).FieldType) : Activator.CreateInstance(Field(name).FieldType));
+var stocks = (System.Collections.IDictionary)Field("supplies").GetValue(plugin)!;
+object Supply(uint id, int status) => Activator.CreateInstance(typeof(Plugin).Assembly.GetType("CraftPivot.Supply")!, id, "Test", status, 1, 2)!;
+stocks[1000001u] = Supply(1000001, 48);
+stocks[2u] = Supply(2, 49);
+var saves = 0;
 var calls = new Dictionary<string, Delegate>();
 var onThread = true;
 var framework = Gate.Make(typeof(IFramework), (_, _) => onThread);
 Field("pi").SetValue(plugin, Gate.Make(typeof(IDalamudPluginInterface), (method, args) =>
 {
+    if (method.Name == "SavePluginConfig") { saves++; return null; }
     string key = (string)args![0]!;
     return Gate.Make(method.ReturnType, (call, values) =>
     {
@@ -31,9 +37,27 @@ T Call<T>(string name, params object[] args) => (T)calls["CraftPivot.V1." + name
 for (var i = 0; i < 2; i++)
 {
     typeof(Plugin).GetMethod("RegisterIpc", flags)!.Invoke(plugin, [framework]);
-    Check(calls.Count == 9 && Call<int>("ApiVersion") == 1);
+    Check(calls.Count == 12 && Call<int>("ApiVersion") == 1);
+    Check(!Call<bool>("IsBusy"));
+    Check(!Call<bool>("SetConsumables", true, 2u, 1000001u));
+    Check(Call<bool>("SetConsumables", true, 1000001u, 2u));
+    Check(Call<bool>("SetDutyLimits", 0, 5));
+    Check(!Call<bool>("SetDutyLimits", -1, 2) && !Call<bool>("SetDutyLimits", 1, 6));
+    Field("transitioning").SetValue(plugin, true);
+    Check(Call<bool>("IsBusy") && !Call<bool>("SetDutyLimits", 3, 3) &&
+        !Call<bool>("SetConsumables", false, 0u, 0u));
+    Field("transitioning").SetValue(plugin, false);
+    Field("preparation").SetValue(plugin, RuntimeHelpers.GetUninitializedObject(Field("preparation").FieldType));
+    Check(Call<bool>("IsBusy"));
+    Field("preparation").SetValue(plugin, null);
     using var state = JsonDocument.Parse(Call<string>("GetState"));
     Check(!state.RootElement.GetProperty("Crafting").GetBoolean());
+    var settings = state.RootElement.GetProperty("Settings");
+    Check(!state.RootElement.GetProperty("IsBusy").GetBoolean() && settings.GetProperty("UseSupplies").GetBoolean() &&
+        settings.GetProperty("Food").GetUInt32() == 1000001 && settings.GetProperty("Medicine").GetUInt32() == 2 &&
+        settings.GetProperty("MaterialMiracle").GetInt32() == 0 && settings.GetProperty("StellarSteadyHand").GetInt32() == 5);
+    Check(Call<bool>("SetConsumables", false, 0u, 0u) && Call<bool>("SetConsumables", true, 0u, 0u));
+    Check(saves == 4 + 2 * i);
     using var sim = JsonDocument.Parse(Call<string>("GetSimulation"));
     Check(!sim.RootElement.GetProperty("Running").GetBoolean());
     foreach (var name in new[] { "StartCrafting", "UseNextStep", "StartAuto", "StartSimulation" })
@@ -46,7 +70,7 @@ for (var i = 0; i < 2; i++)
     typeof(Plugin).GetMethod("UnregisterIpc", flags)!.Invoke(plugin, null);
     Check(calls.Count == 0);
 }
-Console.WriteLine("All nine IPC calls passed two load/unload cycles.");
+Console.WriteLine("All twelve IPC calls passed two load/unload cycles.");
 
 // Interruption must discard both the queued repeat and Auto, even if the same log reappears.
 var messages = 0;
