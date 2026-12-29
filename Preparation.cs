@@ -307,7 +307,7 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
         if (nq + hq >= amount || nq > stockNq || hq > stockHq || stockNq + stockHq < amount)
             return -1;
         int target = amount - stockNq;
-        return target > hq ? target : -1;
+        return Math.Max(hq, target);
     }
 
     internal bool PlanIngredients(ReadOnlySpan<byte> target, ReadOnlySpan<bool> filling)

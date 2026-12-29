@@ -386,7 +386,10 @@ public sealed unsafe partial class Plugin
             else
             {
                 var logWindow = (AddonRecipeNote*)addon;
-                if (slot >= logWindow->Ingredients.Length || logWindow->Ingredients[slot].QuantityIncrementButtonHq == null)
+                var row = slot < logWindow->Ingredients.Length ? logWindow->Ingredients[slot] : default;
+                var picker = row.Component == null ? null : row.Component->GetNodeById(7);
+                if ((useHq ? row.QuantityIncrementButtonHq : row.QuantityIncrementButtonNq) == null ||
+                    picker != null && picker->IsVisible())
                 {
                     CancelPreparation("Select this ingredient manually in the crafting log.");
                     return false;

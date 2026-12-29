@@ -159,7 +159,9 @@ static class PreparationChecks
         check(Preparation.RequiredHq(5, 1, 1, 2, 4) == 3, "account for existing HQ and unused NQ");
         check(Preparation.RequiredHq(5, 2, 3, 2, 4) == -1, "leave complete ingredient alone");
         check(Preparation.RequiredHq(5, 2, 0, 2, 2) == -1, "insufficient total inventory");
-        check(Preparation.RequiredHq(5, 2, 0, 5, 5) == -1, "do not substitute HQ with sufficient NQ");
+        check(Preparation.RequiredHq(5, 2, 0, 5, 5) == 0, "do not substitute HQ with sufficient NQ");
+        check(Preparation.RequiredHq(3, 0, 0, 5, 0) == 0, "blank row defaults to available NQ");
+        check(Preparation.RequiredHq(3, 0, 1, 5, 1) == 1, "preserve manual HQ and fill remainder NQ");
         var mix = new Preparation(recipe, 1, null, null, true, 0, 3);
         check(mix.SameMix([0, 1]) && mix.PlanIngredients([2, 1], [true, false]), "NQ depleted on repeat");
         check(!mix.PlanIngredients([2, 2], [true, false]) && !mix.PlanIngredients([1, 1], [true, false]),
