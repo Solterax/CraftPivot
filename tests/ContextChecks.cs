@@ -120,6 +120,40 @@ static class ContextChecks
             };
             check(!gate.Ready(next, 104) && !gate.Running && !gate.Ready(next, 105), "one click ends after one action");
         }
+        var before = start with { Step = 6 };
+        var buff = before with { Manip = 8 };
+        var advanced = before with { Step = 7 };
+        var confirmed = advanced with { Manip = 8 };
+        void SendManip(bool single = false, int existing = 0, int delay = 0)
+        {
+            gate.Start(6, 0, single);
+            gate.Sent(Move.Manipulation, 100, delay: delay, manip: existing);
+        }
+        SendManip();
+        check(gate.Ready(confirmed, 8200) && !gate.Waiting, "late poll checks confirmation before timeout");
+        SendManip();
+        check(!gate.Ready(buff, 8000) && gate.Waiting && gate.Message.Contains("active") &&
+            !gate.Ready(buff, 9000) && gate.Ready(confirmed, 9200), "buff first waits for the step without resending");
+        SendManip();
+        check(!gate.Ready(advanced, 7800) && gate.Waiting && gate.Message.Contains("status") &&
+            gate.Ready(confirmed, 8600), "step first waits for status before using the next plan");
+        SendManip();
+        check(!gate.Ready(buff, 7900) && !gate.Ready(buff, 10000) &&
+            !gate.Ready(buff, 10901) && !gate.Running && gate.Message.Contains("Step stayed"), "sync grace is bounded");
+        SendManip(existing: 5);
+        check(!gate.Ready(before with { Manip = 5 }, 8200) && !gate.Running &&
+            gate.Message.Contains("5 turns"), "existing status alone cannot acknowledge another cast");
+        SendManip();
+        check(!gate.Ready(before, 8200) && !gate.Running && gate.Message.Contains("No buff"), "missing action still times out");
+        SendManip();
+        check(!gate.Ready(advanced, 500) && !gate.Ready(advanced, 8200) && !gate.Running &&
+            gate.Message.Contains("without Manipulation"), "missing buff stops before acting on stale data");
+        SendManip();
+        check(!gate.Ready(confirmed with { Step = 8 }, 8200) && !gate.Running, "never skip a step");
+        SendManip(single: true);
+        check(!gate.Ready(confirmed, 8300) && !gate.Running && gate.Message == "", "manual confirmation never starts Auto");
+        SendManip(delay: 10000);
+        check(!gate.Ready(confirmed, 8200) && gate.Continuous && gate.Ready(confirmed, 10100), "keep configured delay");
         gate.Start(3, 200, true);
         gate.Sent(Move.Touch, 202);
         check(!gate.Ready(start, 10000) && !gate.Running, "manual timeout never repeats");
