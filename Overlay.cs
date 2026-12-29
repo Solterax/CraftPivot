@@ -82,9 +82,15 @@ public sealed partial class Plugin
         var hit = ImGui.InvisibleButton(gear ? "##settings" : "##history", new Vector2(size));
         var hover = ImGui.IsItemHovered();
         if (hover) ImGui.SetTooltip(gear ? "Settings" : "Condition statistics");
+        DrawToolIcon(gear, origin, size, hover ? Ink : Muted);
+        return hit;
+    }
+
+    private static void DrawToolIcon(bool gear, Vector2 origin, float size, Vector4 colour)
+    {
         var d = ImGui.GetWindowDrawList();
         var mid = origin + new Vector2(size / 2);
-        var col = ImGui.GetColorU32(hover ? Ink : Muted);
+        var col = ImGui.GetColorU32(colour);
         var line = MathF.Max(1.3f, size * .055f);
         d.AddCircle(mid, size * (gear ? .20f : .26f), col, 24, line);
         if (gear)
@@ -101,8 +107,49 @@ public sealed partial class Plugin
             d.AddLine(mid, mid - new Vector2(0, size * .17f), col, line);
             d.AddLine(mid, mid + new Vector2(size * .12f, size * .07f), col, line);
         }
-        return hit;
     }
+
+    private void LiveSettingsButton()
+    {
+        // The native close button occupies the rightmost frame of the title bar.
+        float size = ImGui.GetFrameHeight();
+        var at = ImGui.GetWindowPos() + new Vector2(ImGui.GetWindowWidth() - 2 * size, 0);
+        var end = at + new Vector2(size);
+        bool hover = ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(at, end, false);
+        var draw = ImGui.GetWindowDrawList();
+        draw.PushClipRect(at, end, false);
+        try
+        {
+            if (hover || settings) draw.AddCircleFilled(at + new Vector2(size / 2), size * .44f, ImGui.GetColorU32(Colours[Tone.Hover]));
+            DrawToolIcon(true, at, size, Colours[Tone.Heading]);
+        }
+        finally { draw.PopClipRect(); }
+        if (!hover) return;
+        ImGui.SetTooltip("Settings");
+        if (ImGui.IsMouseClicked(ImGuiMouseButton.Left)) overlaySettings.Set(!settings, "Synthesis");
+    }
+
+    private void LiveDetailsButton()
+    {
+        float width = ImGui.CalcTextSize("Details").X + 2 * ImGui.GetStyle().FramePadding.X + Unit;
+        Right(width);
+        ImGui.PushStyleColor(ImGuiCol.Button, Colours[Tone.Bar]);
+        bool clicked;
+        try { clicked = ImGui.Button("##liveDetails", new Vector2(width, ImGui.GetFrameHeight())); }
+        finally { ImGui.PopStyleColor(); }
+        if (clicked) detailsOpen = !detailsOpen;
+        var min = ImGui.GetItemRectMin();
+        var center = min + new Vector2(ImGui.GetStyle().FramePadding.X + Unit * .3f, ImGui.GetFrameHeight() / 2);
+        var x = Vector2.UnitX * Unit * .28f;
+        var y = Vector2.UnitY * Unit * .28f;
+        var draw = ImGui.GetWindowDrawList();
+        uint colour = ImGui.GetColorU32(Colours[Tone.Controls]);
+        if (detailsOpen) draw.AddTriangleFilled(center - x - y, center + x - y, center + y, colour);
+        else draw.AddTriangleFilled(center - x - y, center + x, center - x + y, colour);
+        draw.AddText(min + ImGui.GetStyle().FramePadding + Vector2.UnitX * Unit, colour, "Details");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Forecast, condition chances, rotations and statistics");
+    }
+
     private void Gauge(string name, int value, int target)
     {
         if (target <= 0) return;
@@ -153,11 +200,11 @@ public sealed partial class Plugin
         var visible = true;
         var viewport = ImGui.GetMainViewport();
         var area = viewport.WorkSize;
-        float width = Math.Min(area.X * .97f, Unit * 29);
         float maxHeight = area.Y * .95f;
         bool live = context.Live;
         // Keep the action row stable. Only expanded live content needs a resizable scroll area.
         bool expanded = live && (detailsOpen || settings);
+        float width = Math.Min(area.X * .97f, Unit * (live && !expanded ? 340f / 15 : 29));
         var flags = expanded ? ImGuiWindowFlags.None : ImGuiWindowFlags.AlwaysAutoResize;
         float availableHeight = Math.Min(maxHeight, area.Y - 2 * ImGui.GetStyle().DisplaySafeAreaPadding.Y);
         if (!expanded && OverlayFit.Fits(autoFitContentHeight, availableHeight))
@@ -174,6 +221,7 @@ public sealed partial class Plugin
         if (expanded && !wasExpanded) ImGui.SetNextWindowSize(new Vector2(width, height));
         wasExpanded = expanded;
         ImGui.SetNextWindowSizeConstraints(new Vector2(width, expanded ? Math.Min(maxHeight, Unit * 24) : 0), new Vector2(width, maxHeight));
+        if (live) ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(Unit * .7f, Unit * .87f));
         ImGui.SetNextWindowBgAlpha(1);
         if (nextCollapsed is bool collapse) { ImGui.SetNextWindowCollapsed(collapse, ImGuiCond.Always); nextCollapsed = null; }
         ImGui.PushStyleColor(ImGuiCol.Text, Colours[Tone.Heading]);
@@ -190,10 +238,11 @@ public sealed partial class Plugin
             else compactHeight = ImGui.GetWindowSize().Y;
             if (live)
             {
+                LiveSettingsButton();
                 Advice();
-                Divider();
             }
             bool action = true;
+            bool continuous = auto.Continuous;
             if (preparation is { Live: false })
             {
                 if (Button(preparation.Starting ? "Stop after start" : "Cancel start")) StopCrafting();
@@ -202,7 +251,7 @@ public sealed partial class Plugin
             {
                 if (Button("Start Crafting")) BeginPreparation(recipe, now);
             }
-            else if (auto.Continuous)
+            else if (continuous)
             {
                 if (Button("Stop Auto")) StopCrafting();
             }
@@ -219,17 +268,26 @@ public sealed partial class Plugin
             }
             else action = false;
             bool showPreparation = !live && (context.Selection != null || preparation != null);
-            if (!showPreparation)
+            if (!live && !showPreparation)
             {
                 if (action) ImGui.SameLine();
                 if (ToolIcon(true)) settings = !settings;
             }
-            if (auto.Continuous)
+            if (continuous && auto.Continuous)
             {
-                var status = "Auto active";
-                Right(ImGui.CalcTextSize(status).X);
+                ImGui.SameLine();
                 ImGui.AlignTextToFramePadding();
-                ImGui.TextColored(Good, status);
+                var dot = ImGui.GetCursorScreenPos() + new Vector2(Unit * .65f, ImGui.GetFrameHeight() / 2);
+                ImGui.GetWindowDrawList().AddCircleFilled(dot, Unit * .22f, ImGui.GetColorU32(Good));
+                ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Unit * 1.25f);
+                ImGui.TextColored(Good, "Auto active");
+            }
+            if (live)
+            {
+                LiveDetailsButton();
+                if (!auto.Running && auto.Message.Length > 0) ImGui.TextWrapped(auto.Message);
+                else if (pending is { IsCompletedSuccessfully: true, Result.FinishStall: true })
+                    ImGui.TextColored(Gold, "Finishing below the quality target.");
             }
             DutyControls();
             if (live && preparation is { Live: true, Total: > 1 } batch)
@@ -240,7 +298,7 @@ public sealed partial class Plugin
                 if (Button("Stop batch", true)) StopCrafting();
             }
             if (showPreparation) PreparationControls(now);
-            if (!settings) DetailsHeader();
+            if (!live && !settings) DetailsHeader();
             bool showSimulation = simulationOpen && !live && context.Selection != null;
             if (!settings && !detailsOpen && !showSimulation) return;
             if (live && !expanded) return; // Allocate the expanded area on the next frame.
@@ -249,7 +307,7 @@ public sealed partial class Plugin
                 if (settings)
                 {
                     DrawSettings();
-                    DetailsHeader();
+                    if (!live) DetailsHeader();
                 }
                 if (detailsOpen) DrawDetails();
                 if (showSimulation)
@@ -271,6 +329,7 @@ public sealed partial class Plugin
                 autoFitContentHeight = ImGui.GetCursorPosY() - style.ItemSpacing.Y + style.WindowPadding.Y;
             }
             ImGui.End();
+            if (live) ImGui.PopStyleVar();
         }
     }
 
@@ -447,7 +506,17 @@ public sealed partial class Plugin
         if (snapshot is { } craft)
         {
             var status = pending == null || !pending.IsCompleted ? "Recalculating..." : "No reliable finish found";
-            Pair(plan == null ? status : Solver.Name(plan.Moves[0]), $"Step {craft.S.Step}   ·   {craft.S.Condition}", Gold, Colours[Tone.Streak]);
+            string action = plan == null ? status : Solver.Name(plan.Moves[0]);
+            string step = $"Step {craft.S.Step}  ·  {craft.S.Condition}";
+            float right = ImGui.CalcTextSize(step).X;
+            float available = Math.Max(1, Width - right - ImGui.GetStyle().ItemSpacing.X);
+            float fit = Math.Min(1, available / Math.Max(1, ImGui.CalcTextSize(action).X));
+            var pos = ImGui.GetCursorScreenPos();
+            ImGui.GetWindowDrawList().AddText(ImGui.GetFont(), Unit * fit,
+                pos + Vector2.UnitY * ((1 - fit) * Unit / 2), ImGui.GetColorU32(Gold), action);
+            ImGui.Dummy(new Vector2(Width, Unit));
+            ImGui.GetWindowDrawList().AddText(new Vector2(ImGui.GetItemRectMax().X - right, pos.Y),
+                ImGui.GetColorU32(Colours[Tone.Streak]), step);
         }
         else ImGui.TextDisabled("Waiting for craft data...");
         ImGui.EndGroup();

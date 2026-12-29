@@ -28,7 +28,7 @@ Craft Pivot recommends the next crafting action in Final Fantasy XIV. It recalcu
 
 ## Start a craft or batch
 
-Craft Pivot follows the normal or Cosmic crafting log. It opens on the right when space permits and switches to the left when there is more room there. During crafting, the panel follows the game’s synthesis window. The game shows progress and quality, and Craft Pivot shows the next action. Expand **Details** for the forecast, condition odds, delineations, statistics and rotations. Open **Details > Raphael rotation** for macro controls, steps and the last comparison. The section starts collapsed and loading a solution preserves your choice.
+Craft Pivot follows the normal or Cosmic crafting log. It opens on the right when space permits and switches to the left when there is more room there. During crafting, the compact panel follows the game’s synthesis window. The gear beside Close opens Settings. The Details button shares the action row with the manual or Auto controls. The game shows progress and quality, and Craft Pivot shows the next action. Expand **Details** for the forecast, condition odds, delineations, statistics and rotations. Open **Details > Raphael rotation** for macro controls, steps and the last comparison. The section starts collapsed and loading a solution preserves your choice.
 
 1. Select the recipe and assign materials. Set the number of crafts with **-**, the quantity field, **+** or **Max**. The limit comes from the crafting log’s available attempts. The count resets when you change recipes or finish a batch.
 2. Optionally enable **Use food and medicine** and choose both items from your inventory.
