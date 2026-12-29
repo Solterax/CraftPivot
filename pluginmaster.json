@@ -3,7 +3,7 @@
     "Author": "Solterax",
     "Name": "Craft Pivot",
     "InternalName": "CraftPivot",
-    "AssemblyVersion": "0.20.42.0",
+    "AssemblyVersion": "0.20.43.0",
     "Description": "Start Crafting supports a repeat count and saved inventory food and medicine. Compare a local Raphael CLI macro in /craftpivot raphael and choose fastest, custom or macro timing. Open a normal or Cosmic recipe to preview it. Use next step executes one suggestion during synthesis. Compares touch combos with condition opportunities and lets you cap each Stellar action per craft. Use /craftpivot for settings and Appearance, /craftpivot stats for conditions and activity, or /craftpivot perf for performance. Specialist delineation spending is opt-in. Experimental estimates. Start Auto for one craft or follow suggestions manually. Use /craftpivot stop to stop.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/Solterax/CraftPivot",
@@ -19,9 +19,9 @@
     "LoadPriority": 0,
     "Punchline": "Recalculate crafting rotations after every step, including Cosmic Exploration.",
     "AcceptsFeedback": true,
-    "LastUpdate": "1798514988",
-    "Changelog": "Auto and Use next step confirm all 13 crafting buff actions. Checks allow delayed step, status and delineation updates, distinguish Waste Not variants and explain missing confirmations.",
-    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.20.42/CraftPivot-plugin.zip",
-    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.20.42/CraftPivot-plugin.zip"
+    "LastUpdate": "1798553558",
+    "Changelog": "Adds local crafting diagnostics for actions, confirmations, polling gaps and state changes after timeouts. Use /craftpivot log to copy the latest issue or /craftpivot log current for the current craft.",
+    "DownloadLinkUpdate": "https://github.com/Solterax/CraftPivot/releases/download/v0.20.43/CraftPivot-plugin.zip",
+    "DownloadLinkInstall": "https://github.com/Solterax/CraftPivot/releases/download/v0.20.43/CraftPivot-plugin.zip"
   }
 ]

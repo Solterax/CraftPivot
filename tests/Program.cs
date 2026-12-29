@@ -140,6 +140,7 @@ ConditionChecks.Run(Check);
 ExpansionChecks.Run(Check);
 ActivityChecks.Run(Check);
 ContextChecks.Run(Check);
+CraftTraceChecks.Run(Check);
 SnapshotChecks.Run(Check);
 SimulationEngineChecks.Run(Check);
 ForecastChecks.Run(Check);

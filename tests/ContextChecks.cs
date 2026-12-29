@@ -140,7 +140,7 @@ static class ContextChecks
             gate.Ready(confirmed, 8600), "step first waits for status before using the next plan");
         SendManip();
         check(!gate.Ready(buff, 7900) && !gate.Ready(buff, 10000) &&
-            !gate.Ready(buff, 10901) && !gate.Running && gate.Message.Contains("Step stayed"), "sync grace is bounded");
+            !gate.Ready(buff, 10901) && !gate.Running && gate.Message.Contains("Last step at timeout"), "sync grace is bounded");
         SendManip(existing: 5);
         check(!gate.Ready(before with { Manip = 5 }, 8200) && !gate.Running &&
             gate.Message.Contains("5 turns"), "existing status alone cannot acknowledge another cast");

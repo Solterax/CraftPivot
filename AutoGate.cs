@@ -4,6 +4,7 @@ namespace CraftPivot;
 // while Material Miracle must appear as an active status on the same step.
 sealed class AutoGate
 {
+    internal Action<string, bool>? Trace;
     public bool Running { get; private set; }
     public bool Single { get; private set; }
     public bool Continuous => Running && !Single;
@@ -19,6 +20,7 @@ sealed class AutoGate
     public void Start(int current, long now, bool single = false)
     {
         notBefore = now;
+        Trace?.Invoke($"{(single ? "Manual step" : "Auto")} started at step {current}", false);
         Running = true;
         Single = single;
         step = current;
@@ -29,6 +31,8 @@ sealed class AutoGate
 
     public void Stop(string reason = "")
     {
+        if (Running)
+            Trace?.Invoke(reason.Length == 0 ? (Single ? "Manual step ended" : "Auto stopped") : reason, reason.Length > 0);
         Running = false;
         Message = reason;
     }
@@ -86,6 +90,7 @@ sealed class AutoGate
         // A slow frame can deliver the full confirmation after the original deadline.
         if (stepReady && status && spent)
         {
+            Trace?.Invoke($"Confirmed {Solver.Name(sent)} at step {s.Step}", false);
             step = expected;
             return true;
         }
@@ -94,6 +99,8 @@ sealed class AutoGate
         bool partial = advances && stepReady || paid && spent || effect > previousEffect;
         if (!syncing && partial)
         {
+            Trace?.Invoke($"Partial confirmation for {Solver.Name(sent)} | step {s.Step} expected {expected} " +
+                $"effect {previousEffect} to {effect} stock {stock} to {s.Special.Stock}", false);
             syncing = true;
             deadline = Math.Max(deadline, now + 3000);
         }
@@ -102,13 +109,13 @@ sealed class AutoGate
         string name = Solver.Name(sent);
         if (now > deadline)
         {
-            string reason = !stepReady && effect > 0 ? $"{name} active ({effect} turns). Step stayed at {step}." :
+            string reason = !stepReady && effect > 0 ? $"{name} active ({effect} turns). Last step at timeout was {step}." :
                 !stepReady && effect == 0 ? $"{name} not confirmed. No buff or step change at step {step}." :
                 !status && effect > 0 ? $"{name} did not refresh at step {s.Step}." :
                 !status && advances ? $"Step {s.Step} reached without {name} status." :
                 !status ? $"{name} status missing at step {s.Step}." :
                 !spent ? $"{name} delineation use not confirmed." :
-                $"{name} not confirmed. Step stayed at {step}.";
+                $"{name} not confirmed. Last step at timeout was {step}.";
             Stop($"{(Single ? "Step" : "Auto")} timed out. {reason}");
         }
         else if (!stepReady) Message = $"{name} active. Waiting for step {expected}.";

@@ -18,6 +18,8 @@ Craft Pivot recommends the next crafting action in Final Fantasy XIV. It recalcu
 | Command | What it does |
 | --- | --- |
 | `/craftpivot` | Toggle settings or reopen the panel. |
+| `/craftpivot log` | Copy this session’s most recent issue, or the latest craft if no issue occurred. |
+| `/craftpivot log current` | Copy the active or most recent craft, even when an older issue exists. |
 | `/craftpivot stop` | Stop Auto, preparation and future repeats. |
 | `/craftpivot simulate 5000` | Simulate the selected recipe 5,000 times. |
 | `/craftpivot simulate` | Show the simulator below Details for a selected recipe. |
@@ -25,6 +27,14 @@ Craft Pivot recommends the next crafting action in Final Fantasy XIV. It recalcu
 | `/craftpivot stats` | Open condition statistics. |
 | `/craftpivot perf` | Open performance statistics. |
 | `/craftpivot raphael` | Open the Raphael tab. |
+
+## Troubleshooting a stopped craft
+
+After a timeout, wait for the crafting window to settle, run `/craftpivot log`, and paste the text into a file to share. Check the recipe and UTC time in the first line. The timeout records the last step Craft Pivot saw at that moment. Later lines may show a different step. A true return from UseAction means the game accepted the request. Confirmation is recorded separately.
+
+Logs include the last 192 events, with elapsed milliseconds, recipe and job, crafting state, solver choices, action requests, game responses, polling gaps and confirmations. The latest issue also retains up to 12 subsequent events and the final outcome if observed. Craft Pivot records its own requests and observed game states. It cannot attribute a later step to a particular manual input or another plugin.
+
+Reports stay local. The plugin overwrites `CraftLogs/last-craft.txt` and `CraftLogs/last-issue.txt` in its Dalamud configuration directory. These files remain after unloading. Clipboard commands use the current session. No character names, chat history or account identifiers are collected.
 
 ## Start a craft or batch
 

@@ -56,6 +56,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     private readonly IPluginLog log;
     private readonly Config config;
     private readonly Activity activity;
+    private readonly CraftTrace diagnostics;
     private sealed class Measurement
     {
         public long Us, Bytes;
@@ -113,9 +114,17 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         book = new(config.History);
         savedTheme = new(config.ThemeColours);
         activity = new(pi.GetPluginConfigDirectory());
+        diagnostics = new(Path.Combine(pi.GetPluginConfigDirectory(), "CraftLogs"), VersionText, message => log.Warning(message));
+        auto.Trace = (message, issue) =>
+        {
+            diagnostics.Record(Environment.TickCount64, message, issue);
+            if (issue) log.Warning($"Recipe={recipeId} {message} Use /craftpivot log for the action trace.");
+            if (issue && message.Contains("timed out."))
+                chat.Print($"[Craft Pivot] {message} Use /craftpivot log to copy diagnostics.");
+        };
         rotationCache = new(pi.GetPluginConfigDirectory());
         RegisterIpc(framework);
-        commands.AddHandler("/craftpivot", new CommandInfo((_, args) => { if (SimulationCommand(args)) return; if (args.Trim().Equals("stop", StringComparison.OrdinalIgnoreCase)) StopCrafting(); else if (args.Trim().Equals("stats", StringComparison.OrdinalIgnoreCase)) OpenStats(); else if (args.Trim().Equals("perf", StringComparison.OrdinalIgnoreCase)) OpenStats(3); else if (args.Trim().Equals("raphael", StringComparison.OrdinalIgnoreCase)) OpenStats(4); else if (settings) settings = false; else Open(); }) { HelpMessage = "Settings and advice. Use /craftpivot simulate 100 for trials, /craftpivot stats for condition rates or /craftpivot stop to cancel Auto." });
+        commands.AddHandler("/craftpivot", new CommandInfo((_, args) => { if (LogCommand(args) || SimulationCommand(args)) return; if (args.Trim().Equals("stop", StringComparison.OrdinalIgnoreCase)) StopCrafting(); else if (args.Trim().Equals("stats", StringComparison.OrdinalIgnoreCase)) OpenStats(); else if (args.Trim().Equals("perf", StringComparison.OrdinalIgnoreCase)) OpenStats(3); else if (args.Trim().Equals("raphael", StringComparison.OrdinalIgnoreCase)) OpenStats(4); else if (settings) settings = false; else Open(); }) { HelpMessage = "Settings and advice. Use /craftpivot log to copy diagnostics, /craftpivot simulate 100 for trials, /craftpivot stats for condition rates or /craftpivot stop to cancel Auto." });
         pi.UiBuilder.OpenConfigUi += Open;
         pi.UiBuilder.OpenMainUi += Open;
         this.lifecycle = lifecycle;
@@ -123,6 +132,20 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         framework.Update += SampleCrafter;
         pi.UiBuilder.Draw += Draw;
     }
+    private bool LogCommand(string args)
+    {
+        bool current = args.Trim().Equals("log current", StringComparison.OrdinalIgnoreCase);
+        if (!current && !args.Trim().Equals("log", StringComparison.OrdinalIgnoreCase)) return false;
+        if (diagnostics.Report(current) is not { } report)
+            chat.Print("[Craft Pivot] No craft observed this session. Previous reports are in the CraftLogs folder.");
+        else
+        {
+            ImGui.SetClipboardText(report);
+            chat.Print("[Craft Pivot] Copied " + report.Split('\n', 2)[0]);
+        }
+        return true;
+    }
+
     private void Open() { settings = true; context.Dismissed = false; nextCollapsed = false; }
     public void Dispose()
     {
@@ -138,6 +161,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         simulationCancel?.Dispose();
         generationCancel?.Cancel();
         generationCancel?.Dispose();
+        diagnostics.Dispose();
         activity.Dispose();
         if (activity.Error != null) log.Warning($"Activity save failed. {activity.Error}");
         SaveHistory();
@@ -190,6 +214,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
             SaveHistory();
             activity.Close();
             context.Update(player == null ? null : ReadSelection(), false);
+            diagnostics.End(Environment.TickCount64, "Synthesis closed without a confirmed outcome.", auto.Waiting);
             lastStep = recipeId = 0;
             resultRecorded = false;
             return null;
@@ -205,7 +230,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         uint id = note->CraftingRecipeId != 0 ? note->CraftingRecipeId : note->ActiveCraftRecipeId;
         if (id == 0 || step < 1 ||
             !data.GetExcelSheet<Recipe>().TryGetRow(id, out var recipe)) return null;
-        if (recipeId != id || step < lastStep)
+        bool newCraft = recipeId != id || step < lastStep;
+        if (newCraft)
         {
             auto.Stop();
             FinishComparison();
@@ -238,6 +264,9 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         maximumQuality = quality;
         requiredQuality = (int)recipe.RequiredQuality;
         bool isTrial = v[1].Type == FFXIVClientStructs.FFXIV.Component.GUI.AtkValueType.Bool && v[1].Byte == 1;
+        if (newCraft)
+            diagnostics.Begin(Environment.TickCount64, id, recipe.ItemResult.Value.Name.ToString(), job, level, goal,
+                quality, requiredQuality, isTrial, config.TimingMode, config.IntervalMs);
         if (preparation is { } batch && !batch.MatchesMode(isTrial)) StopCrafting();
         if (goal <= v[5].Int || v[7].Int <= 0)
         {
@@ -245,6 +274,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
             bool success = v[5].Int >= goal && v[9].Int >= requiredQuality;
             if (!resultRecorded)
             {
+                diagnostics.End(Environment.TickCount64, $"{(success ? "Success" : "Failed")} at step {step} | " +
+                    $"Progress {v[5].Int}/{goal} Quality {v[9].Int}/{quality} Durability {v[7].Int}", !success);
                 lastResult = new((lastResult?.Sequence ?? 0) + 1, id, success, v[9].Int, quality, step);
                 resultRecorded = true;
             }
@@ -293,6 +324,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         s.Special = Availability(job, level, inv, am, s);
         live ??= book.Find((int)id, recipe.ItemResult.Value.Name.ToString(), table.ConditionsFlag, recipe.IsExpert, level >= 63);
         activity.Observe((int)id, step, isTrial, auto.Continuous, Environment.TickCount64, s.Special.Stock, miracles.Used, steady.Used);
+        diagnostics.Observe(Environment.TickCount64, s, wasteEffect, target);
         TrackComparison(id, r with { Target = quality }, s, requiredQuality);
         return (r, s);
     }
@@ -308,6 +340,9 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                 activity.Tick(now);
                 if (pending is { IsCompletedSuccessfully: true } && measurement is { } done)
                 {
+                    if (pending.Result is { Moves.Length: > 0 } plan && snapshot is { } source)
+                        diagnostics.Record(Environment.TickCount64, $"Plan step {source.S.Step} {Solver.Name(plan.Moves[0])} " +
+                            $"({done.Us}us, {(plan.FromRaphael ? "Raphael" : "Pivot")})");
                     activity.Solved(done.Us, done.Bytes);
                     measurement = null;
                 }
