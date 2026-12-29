@@ -116,6 +116,25 @@ static class PreparationChecks
             handIn.Next(6400, true, true, false, false) == Start, "same active mission can continue");
         handIn.Sent(Start, 6500);
         check(!handIn.RequiresLog && handIn.CheckRecipe(null, false, 6501) == RecipeCheck.Continue, "expected log closure on second start");
+        var retry = new Preparation(recipe, 1, null, null, true, 0, 3);
+        retry.Enter();
+        retry.Complete(100);
+        retry.Ready();
+        check(retry.BlockedStart(1600, "missing", null) == Wait &&
+            retry.BlockedStart(6599, "disabled", null) == Wait && retry.Done == 1 && retry.Total == 3,
+            "redraw keeps batch count and shares a single five-second window");
+        check(retry.Next(6599, true, true, true, true) == Start, "enabled button resumes immediately");
+        retry.Sent(Start, 6599);
+        check(retry.Next(6600, true, true, true, true) == Wait, "never send start twice");
+        retry.Enter();
+        retry.Complete(7000);
+        retry.Ready();
+        check(retry.BlockedStart(8500, "missing", null) == Wait &&
+            retry.BlockedStart(13500, "disabled", null) == Stop && retry.Message.Contains("disabled") &&
+            retry.Done == 2, "fresh timeout on next craft with latest cause");
+        var depleted = new Preparation(cosmic, 1, null, null, true, 0, 2);
+        check(depleted.BlockedStart(100, "disabled", "Missing crystal") == Stop &&
+            depleted.Message == "Missing crystal", "confirmed material shortage bypasses wait");
         var missing = new Preparation(recipe, 1, null, null, true, 0, 2);
         missing.Enter();
         missing.Complete(100);

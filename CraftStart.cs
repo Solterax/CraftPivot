@@ -291,6 +291,28 @@ public sealed unsafe partial class Plugin
             CancelPreparation($"Could not equip your {change.Name} gearset.");
     }
 
+    private string? MaterialShortage(Preparation p)
+    {
+        var inv = InventoryManager.Instance();
+        if (inv == null || !data.GetExcelSheet<Recipe>().TryGetRow(p.Recipe.Id, out var recipe)) return null;
+        for (int i = 0; i < recipe.Ingredient.Count; i++)
+        {
+            int need = recipe.AmountIngredient[i];
+            uint id = recipe.Ingredient[i].RowId;
+            if (need <= 0 || id == 0) continue;
+            int have = inv->GetInventoryItemCount(id) + inv->GetInventoryItemCount(id, true);
+            if (have < need)
+                return $"Insufficient {recipe.Ingredient[i].Value.Name.ExtractText()} (have {have}, need {need}).";
+        }
+        return null;
+    }
+
+    private void WaitForStart(Preparation p, long now, string reason)
+    {
+        if (p.BlockedStart(now, reason, MaterialShortage(p)) == PrepAction.Stop)
+            InterruptBatch($"{p.Message} Completed {p.Done} of {p.Total}.");
+    }
+
     private bool CheckMaterials(Preparation p, long now, bool captureOnly, out int craftsmanship, out int control)
     {
         craftsmanship = control = 0;
@@ -305,7 +327,11 @@ public sealed unsafe partial class Plugin
         {
             if (ingredient.Amount > 0 && ingredient.NQCount + ingredient.HQCount != ingredient.Amount)
             {
-                if (!captureOnly && !p.Refreshing(now)) CancelPreparation("Assign all recipe ingredients before starting.");
+                if (!captureOnly && !p.Refreshing(now))
+                {
+                    if (p.Done > 0) WaitForStart(p, now, "Recipe ingredients are not fully assigned.");
+                    else CancelPreparation("Assign all recipe ingredients before starting.");
+                }
                 return false;
             }
             hq[index++] = ingredient.HQCount;
@@ -438,12 +464,20 @@ public sealed unsafe partial class Plugin
             return;
         }
         var button = SynthesizeButton(addon, selected.Cosmic);
-        if (p.Refreshing(now) && (button == null || !button->IsEnabled)) return;
+        if (next != PrepAction.Start && p.Refreshing(now) && (button == null || !button->IsEnabled)) return;
+        if (next == PrepAction.Start && (button == null || !button->IsEnabled))
+        {
+            var ps = PlayerState.Instance();
+            string reason = button == null ? "Synthesize button is missing."
+                : ps != null && ps->Attributes[70] < craftsmanship ? $"Craftsmanship is below {craftsmanship}."
+                : ps != null && ps->Attributes[71] < control ? $"Control is below {control}."
+                : "Synthesize is disabled. Check recipe requirements and inventory space.";
+            WaitForStart(p, now, reason);
+            return;
+        }
         if (button == null) { CancelPreparation("Synthesize button unavailable."); return; }
         if (!button->IsEnabled)
         {
-            if (next == PrepAction.Start)
-            { CancelPreparation("Check ingredients and recipe requirements. Synthesize must be available."); return; }
             var ps = PlayerState.Instance();
             if (ps == null || (ps->Attributes[70] >= craftsmanship && ps->Attributes[71] >= control))
             { CancelPreparation("Synthesize is unavailable. Check your materials."); return; }

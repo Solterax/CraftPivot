@@ -275,6 +275,7 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
     {
         if (!Live) return false;
         Live = false;
+        blockedSince = -1;
         Done++;
         if (Done == Total) return false;
         RequestedTrialDialog = TrialDialogSeen = false;
@@ -290,6 +291,19 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
         foodSent = medicineSent = false;
         settleUntil = refreshUntil = 0;
         return true;
+    }
+
+    private long blockedSince = -1;
+
+    // One window per craft, even when the log alternates between missing and disabled.
+    internal PrepAction BlockedStart(long time, string reason, string? shortage)
+    {
+        if (shortage != null) return Fail(shortage);
+        if (blockedSince < 0) blockedSince = time;
+        if (time - blockedSince >= 5000)
+            return Fail($"Could not start after 5 seconds. {reason}");
+        Message = $"Completed {Done} of {Total}. Waiting for Synthesize... {reason}";
+        return PrepAction.Wait;
     }
 
     internal void Ready() => Returning = false;
