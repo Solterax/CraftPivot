@@ -104,13 +104,14 @@ static class ContextChecks
             supply.Usable(37005, 2, 0) == (0, 0), "retries and stale allowances cannot spend the last charge");
         budget.Reset();
         check(supply.Usable(37006, budget.Available(1, 1), 0) == (1, 0), "Miracle unlocked on main craft");
+        BuffChecks.Run(check);
         var gate = new AutoGate();
         State start = new(3, 500, 0, 30, 89, Special: new(5, true, true, true));
         foreach (var move in new[] { Move.Basic, Move.Miracle, Move.CarefulObservation, Move.QuickInnovation, Move.HeartAndSoul })
         {
             gate.Start(3, 100, true);
             check(!gate.Continuous && gate.Ready(start, 101), "manual step allowed");
-            gate.Sent(move, 102, 5);
+            gate.Sent(move, 102, start);
             check(gate.Waiting && !gate.Ready(start, 103), "no double click");
             var next = move switch
             {
@@ -127,7 +128,7 @@ static class ContextChecks
         void SendManip(bool single = false, int existing = 0, int delay = 0)
         {
             gate.Start(6, 0, single);
-            gate.Sent(Move.Manipulation, 100, delay: delay, manip: existing);
+            gate.Sent(Move.Manipulation, 100, before with { Manip = existing }, delay);
         }
         SendManip();
         check(gate.Ready(confirmed, 8200) && !gate.Waiting, "late poll checks confirmation before timeout");

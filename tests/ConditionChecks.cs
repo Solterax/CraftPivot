@@ -103,7 +103,7 @@ static class ConditionChecks
         foreach (var action in new[] { HeartAndSoul, CarefulObservation, QuickInnovation })
         {
             gate.Start(fin.Step, 0);
-            gate.Sent(action, 100, 3);
+            gate.Sent(action, 100, fin);
             check(!gate.Ready(fin, 200), "await inventory");
             var changed = fin with { Special = after, Heart = action == HeartAndSoul, Inn = action == QuickInnovation ? 1 : 0 };
             check(gate.Ready(changed, 500), "no-step confirmation");

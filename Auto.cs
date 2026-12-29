@@ -6,6 +6,7 @@ namespace CraftPivot;
 public sealed unsafe partial class Plugin
 {
     private readonly AutoGate auto = new();
+    private Move wasteEffect;
     private int requiredQuality;
     private readonly Dictionary<(uint, Move), uint> jobActions = new();
 
@@ -58,7 +59,7 @@ public sealed unsafe partial class Plugin
     {
         if (!auto.Running) return;
         if (snapshot is not { } x) { auto.Stop(context.Live ? "Auto stopped. Craft data unavailable." : ""); return; }
-        if (!auto.Ready(x.S, now)) return;
+        if (!auto.Ready(x.S, now, wasteEffect)) return;
         if (pending == null || !pending.IsCompleted) { auto.Pause(SolverWait(now)); return; }
         if (!pending.IsCompletedSuccessfully || pending.Result is not { } plan)
         {
@@ -122,7 +123,7 @@ public sealed unsafe partial class Plugin
         var usable = mission.Usable((uint)recipeId, x.S.Miracles, x.S.Charges);
         if (move == Move.Miracle && usable.Miracles == 0 || move == Move.Steady && usable.Steady == 0)
         { auto.Pause($"No {Solver.Name(move)} charge"); return; }
-        auto.Sent(move, now, x.S.Special.Stock, Timing.Delay(move, config.TimingMode, config.IntervalMs), x.S.Manip);
+        auto.Sent(move, now, x.S, Timing.Delay(move, config.TimingMode, config.IntervalMs), wasteEffect);
         if (!am->UseAction(type, id)) auto.Stop("Auto stopped. Game rejected the action.");
     }
 }

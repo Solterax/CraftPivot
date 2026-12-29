@@ -80,7 +80,7 @@ When Byregot's Blessing would consume Inner Quiet before further touches, the so
 | **Custom interval** | Wait at least the configured interval, from 0 to 10,000 ms. |
 | **Macro timing** | Wait two seconds for most buffs and three seconds for other actions. |
 
-Game locks and confirmation always apply. Longer waits can reduce Material Miracle coverage. Single clicks are unaffected.
+Game locks and confirmation always apply. Auto and **Use next step** check the expected buff and step before continuing. Material Miracle, Final Appraisal, Heart and Soul and Quick Innovation keep the current step. Specialist actions also require a confirmed delineation spend. If updates arrive separately, Craft Pivot allows one grace period for them to synchronise. It stops with a reason if confirmation is missing and never retries the same action automatically. Longer waits can reduce Material Miracle coverage. Single clicks are unaffected.
 
 ### Forecasted finish
 

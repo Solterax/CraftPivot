@@ -12,8 +12,8 @@ sealed class AutoGate
     private int step;
     private Move sent;
     private int stock;
-    private int previousManip;
-    private bool syncingManip;
+    private int previousEffect;
+    private bool syncing;
     private long deadline, notBefore;
 
     public void Start(int current, long now, bool single = false)
@@ -40,82 +40,98 @@ sealed class AutoGate
         if (Running) Message = reason;
     }
 
-    public void Sent(Move action, long now, int inventory = 0, int delay = 0, int manip = 0)
+    // Negative means the action has no guaranteed status to confirm.
+    private static int Effect(Move action, in State s, Move waste) => action switch
+    {
+        Move.Innovation or Move.QuickInnovation => s.Inn,
+        Move.Strides => s.GS,
+        Move.Veneration => s.Ven,
+        Move.Waste or Move.WasteII => waste == action ? s.Waste : 0,
+        Move.Muscle => s.MM,
+        Move.Manipulation => s.Manip,
+        Move.Perfection => s.Free ? 1 : 0,
+        Move.Steady => s.Steady,
+        Move.Miracle => s.MiracleActive ? 1 : 0,
+        Move.FinalAppraisal => s.Appraisal,
+        Move.HeartAndSoul => s.Heart ? 1 : 0,
+        _ => -1
+    };
+
+    public void Sent(Move action, long now, State before = default, int delay = 0, Move waste = Move.None)
     {
         notBefore = now + (Single ? 0 : delay);
-        stock = inventory;
-        previousManip = manip;
-        syncingManip = false;
+        stock = before.Special.Stock;
+        previousEffect = Effect(action, before, waste);
+        syncing = false;
         sent = action;
         Message = $"Confirming {Solver.Name(action)}";
         deadline = now + 8000;
     }
 
-    public bool Ready(State s, long now)
+    private bool Confirm(in State s, long now, Move waste)
     {
-        if (!Running) return false;
-        // The game can update the status list and synthesis window on different frames.
-        // Never repeat the action or advance a step based only on an existing buff.
-        if (sent == Move.Manipulation)
+        bool paid = Specialist.CostsItem(sent);
+        bool advances = !paid && sent is not (Move.FinalAppraisal or Move.Miracle);
+        int expected = advances ? step + 1 : step;
+        if (s.Step != expected && s.Step != step)
         {
-            bool advanced = s.Step == step + 1;
-            bool refreshed = s.Manip > previousManip;
-            if (!advanced && s.Step != step)
-            {
-                Stop($"Unexpected step after Manipulation. Expected {step + 1}, saw {s.Step}.");
-                return false;
-            }
-            if (!advanced || s.Manip == 0)
-            {
-                if (!syncingManip && (advanced || refreshed))
-                {
-                    syncingManip = true;
-                    deadline = Math.Max(deadline, now + 3000);
-                }
-                string? wait = advanced ? $"Step {s.Step} reached. Waiting for Manipulation status." :
-                    refreshed ? $"Manipulation active. Waiting for step {step + 1}." : null;
-                if (now > deadline)
-                {
-                    string reason = advanced ? $"Step {s.Step} reached without Manipulation status." :
-                        s.Manip > 0 ? $"Manipulation active ({s.Manip} turns). Step stayed at {step}." :
-                        $"Manipulation not confirmed. No buff or step change at step {step}.";
-                    Stop($"{(Single ? "Step" : "Auto")} timed out. {reason}");
-                }
-                else if (wait != null) Message = wait;
-                return false;
-            }
-            // Both signals are present, including on the first frame after a long pause.
-        }
-        else if (now > deadline)
-        {
-            string reason = sent != Move.None ? $"{Solver.Name(sent)} not confirmed" :
-                Message.Length > 0 ? Message : "No usable action";
-            Stop($"{(Single ? "Step" : "Auto")} timed out. {reason}");
+            Stop($"Unexpected step after {Solver.Name(sent)}. Expected {expected}, saw {s.Step}.");
             return false;
         }
+
+        int effect = Effect(sent, s, waste);
+        bool status = effect < 0 || effect > previousEffect;
+        bool stepReady = s.Step == expected;
+        bool spent = !paid || s.Special.Stock < stock;
+        // A slow frame can deliver the full confirmation after the original deadline.
+        if (stepReady && status && spent)
+        {
+            step = expected;
+            return true;
+        }
+
+        // At most one grace period for split step, buff and inventory updates.
+        bool partial = advances && stepReady || paid && spent || effect > previousEffect;
+        if (!syncing && partial)
+        {
+            syncing = true;
+            deadline = Math.Max(deadline, now + 3000);
+        }
+        if (!partial && now <= deadline) return false;
+
+        string name = Solver.Name(sent);
+        if (now > deadline)
+        {
+            string reason = !stepReady && effect > 0 ? $"{name} active ({effect} turns). Step stayed at {step}." :
+                !stepReady && effect == 0 ? $"{name} not confirmed. No buff or step change at step {step}." :
+                !status && effect > 0 ? $"{name} did not refresh at step {s.Step}." :
+                !status && advances ? $"Step {s.Step} reached without {name} status." :
+                !status ? $"{name} status missing at step {s.Step}." :
+                !spent ? $"{name} delineation use not confirmed." :
+                $"{name} not confirmed. Step stayed at {step}.";
+            Stop($"{(Single ? "Step" : "Auto")} timed out. {reason}");
+        }
+        else if (!stepReady) Message = $"{name} active. Waiting for step {expected}.";
+        else if (!status) Message = $"Step {s.Step}. Waiting for {name} status.";
+        else Message = $"Waiting for {name} delineation use.";
+        return false;
+    }
+
+    public bool Ready(State s, long now, Move waste = Move.None)
+    {
+        if (!Running) return false;
         if (sent != Move.None)
         {
-            if (Specialist.CostsItem(sent))
-            {
-                if (s.Step == step && (s.Special.Stock >= stock || sent == Move.HeartAndSoul && !s.Heart ||
-                    sent == Move.QuickInnovation && s.Inn == 0)) return false;
-            }
-            else if (sent == Move.FinalAppraisal)
-            {
-                if (s.Step == step && s.Appraisal == 0) return false;
-            }
-            else if (sent == Move.Miracle)
-            {
-                if (s.Step == step && !s.MiracleActive) return false;
-            }
-            else
-            {
-                if (s.Step == step) return false;
-                step++;
-            }
+            if (!Confirm(s, now, waste)) return false;
             sent = Move.None;
             if (Single) { Stop(); return false; }
             deadline = Math.Max(now, notBefore) + 10000;
+        }
+        else if (now > deadline)
+        {
+            string reason = Message.Length > 0 ? Message : "No usable action";
+            Stop($"{(Single ? "Step" : "Auto")} timed out. {reason}");
+            return false;
         }
         if (s.Step != step) { Stop("Auto stopped. Unexpected step change."); return false; }
         if (now < notBefore)

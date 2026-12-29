@@ -259,6 +259,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         if (r.BaseP <= 0 || r.BaseQ <= 0) return null;
         var s = new State(step, v[5].Int, v[9].Int, v[7].Int, (int)player.CurrentCp, (Condition)v[12].Int);
         seconds = 0;
+        wasteEffect = Move.None;
         foreach (var b in player.StatusList)
         {
             int t = b.Param;
@@ -269,7 +270,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                 case 2226: s.Ven = t; break;
                 case 254: s.GS = t; break;
                 case 1164: s.Manip = t; break;
-                case 252: case 257: s.Waste = t; break;
+                case 252: s.Waste = t; wasteEffect = Move.Waste; break;
+                case 257: s.Waste = t; wasteEffect = Move.WasteII; break;
                 case 2190: s.Appraisal = t; break;
                 case 2191: s.MM = t; break;
                 case 2665: s.Heart = true; break;
