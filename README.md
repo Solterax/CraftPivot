@@ -28,7 +28,7 @@ Craft Pivot recommends the next crafting action in Final Fantasy XIV. It recalcu
 
 ## Start a craft or batch
 
-Craft Pivot follows the normal or Cosmic crafting log. It opens on the right when space permits and switches to the left when there is more room there. During crafting, the compact panel follows the game’s synthesis window. The gear beside Close opens Settings. The Details button shares the action row with the manual or Auto controls. The game shows progress and quality, and Craft Pivot shows the next action. Expand **Details** for the forecast, condition odds, delineations, statistics and rotations. Open **Details > Raphael rotation** for macro controls, steps and the last comparison. The section starts collapsed and loading a solution preserves your choice.
+Craft Pivot follows the normal or Cosmic crafting log. It opens on the right when space permits and switches to the left when there is more room there. During crafting, the compact panel follows the game’s synthesis window. The gear beside Close opens Settings. The Details button shares the action row with the manual or Auto controls. The game shows progress and quality, and Craft Pivot shows the next action. Expand **Details** for the forecast, condition odds, delineations and rotations. In **Settings**, the clock opens condition statistics and **Stats** opens session activity. Open **Details > Raphael rotation** for macro controls, steps and the last comparison. The section starts collapsed and loading a solution preserves your choice.
 
 1. Select the recipe and assign materials. Set the number of crafts with **-**, the quantity field, **+** or **Max**. The limit comes from the crafting log’s available attempts. The count resets when you change recipes or finish a batch.
 2. Optionally enable **Use food and medicine** and choose both items from your inventory.
@@ -224,7 +224,7 @@ Active time includes observed trial time, ignores gaps over two seconds between 
 
 ## Condition statistics
 
-Open `/craftpivot stats` or click **Condition statistics**. Follow the active craft or select a saved recipe, source and previous condition. Pool recipes to see a whole condition set. Starting odds, observed percentages, sample counts and adjusted odds are shown separately. Fixed transitions such as Excellent to Poor are excluded from the random roll totals. A dash means no samples yet.
+Open `/craftpivot stats` or click the clock in **Settings**. Follow the active craft or select a saved recipe, source and previous condition. Pool recipes to see a whole condition set. Starting odds, observed percentages, sample counts and adjusted odds are shown separately. Fixed transitions such as Excellent to Poor are excluded from the random roll totals. A dash means no samples yet.
 
 Craft Pivot stores counts locally for regular steps, Material Miracle activation, Miracle steps and specialist rerolls inside and outside Miracle. The first step, skipped steps and ambiguous buff boundaries are excluded. Results are sampled from stable game snapshots, so very fast changes can be missed. Counts are saved at craft end, every 25 observations and on plugin unload.
 

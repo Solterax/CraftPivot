@@ -147,7 +147,7 @@ public sealed partial class Plugin
         if (detailsOpen) draw.AddTriangleFilled(center - x - y, center + x - y, center + y, colour);
         else draw.AddTriangleFilled(center - x - y, center + x, center - x + y, colour);
         draw.AddText(min + ImGui.GetStyle().FramePadding + Vector2.UnitX * Unit, colour, "Details");
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Forecast, condition chances, rotations and statistics");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Forecast, condition chances and rotations");
     }
 
     private void Gauge(string name, int value, int target)
@@ -343,16 +343,11 @@ public sealed partial class Plugin
         Divider();
         ImGui.SetNextItemOpen(detailsOpen, ImGuiCond.Always);
         detailsOpen = ImGui.CollapsingHeader("Details###CraftPivotDetails");
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(context.Live
-            ? "Forecast, condition chances, rotations and statistics"
-            : "Condition statistics and Raphael rotation");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Raphael rotation and comparison");
     }
 
     private void DrawDetails()
     {
-        if (ToolIcon(false)) { if (showStats) showStats = false; else OpenStats(); }
-        ImGui.SameLine();
-        if (Button("Stats")) OpenStats(1);
         if (context.Live)
         {
             if (snapshot is { } craft) Forecast(craft.R, craft.S);
@@ -388,7 +383,12 @@ public sealed partial class Plugin
             float room = Width - ImGui.CalcTextSize(label).X - ImGui.GetStyle().ItemInnerSpacing.X;
             ImGui.SetNextItemWidth(Math.Clamp(room, Unit * 4, Unit * units));
         }
+        ImGui.AlignTextToFramePadding();
         ImGui.TextColored(Gold, "Settings");
+        ImGui.SameLine();
+        if (ToolIcon(false)) { if (showStats) showStats = false; else OpenStats(); }
+        ImGui.SameLine();
+        if (Button("Stats")) OpenStats(1);
         Right(ImGui.CalcTextSize("Appearance").X + ImGui.GetStyle().FramePadding.X * 2);
         if (Button("Appearance")) OpenAppearance();
         bool edit = ImGui.Checkbox("Show in log and during synthesis", ref config.AutoShow);
