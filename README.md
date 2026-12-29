@@ -44,7 +44,7 @@ Reports stay local. The plugin overwrites `CraftLogs/last-craft.txt` and `CraftL
 
 Craft Pivot follows the normal or Cosmic crafting log. It opens on the right when space permits and switches to the left when there is more room there. During crafting, the compact panel follows the game’s synthesis window. The gear beside Close opens Settings. The Details button shares the action row with the manual or Auto controls. The game shows progress and quality, and Craft Pivot shows the next action. Expand **Details** for the forecast, condition odds, delineations and rotations. In **Settings**, the clock opens condition statistics and **Stats** opens session activity. Open **Details > Raphael rotation** for macro controls, steps and the last comparison. The section starts collapsed and loading a solution preserves your choice.
 
-1. Select the recipe and assign materials. Set the number of crafts with **-**, the quantity field, **+** or **Max**. The limit comes from the crafting log’s available attempts. The count resets when you change recipes or finish a batch.
+1. Select the recipe. When NQ stock falls short, **Start Crafting** fills missing quantities with HQ materials after using available NQ. Fully assigned rows keep your selections. Set the number of crafts with **-**, the quantity field, **+** or **Max**. The limit comes from the crafting log’s available attempts. The count resets when you change recipes or finish a batch.
 2. Optionally enable **Use food and medicine** and choose both items from your inventory.
 3. Enable **Start Auto with each craft** for automatic execution, or leave it off for manual play. This preference persists.
 4. Click **Start Crafting** in the game log. Craft Pivot checks your buffs before synthesis and begins solving on step one.
@@ -65,7 +65,7 @@ Craft Pivot verifies condition and spiritbond changes before resuming the recipe
 
 **Consumables.** Green means the selected effect is active. Red means it is inactive. Hover to check inventory. Craft Pivot remembers your selections and item quality across restarts. If **Use food and medicine** is enabled at batch start, Craft Pivot checks the selected buffs before each repeat. It reapplies only missing effects and waits for all selected buffs to be active before starting the next item. Missing stock stops the batch. An active HQ effect satisfies an NQ selection. Other buffs may be replaced. The plugin may close and reopen the log to leave crafting stance.
 
-**Repeats.** Only confirmed successes advance the batch. If synthesis disappears before confirmation or the recipe disappears between repeats, Craft Pivot stops Auto and cancels the remaining crafts. Handing in, abandoning or changing a Cosmic mission cancels its batch, even when the same recipe is available again. The reason appears in chat. A changed recipe or HQ material mix, missing items, a failed or unconfirmed synthesis or a timeout stops the batch.
+**Repeats.** Only confirmed successes advance the batch. If synthesis disappears before confirmation or the recipe disappears between repeats, Craft Pivot stops Auto and cancels the remaining crafts. Handing in, abandoning or changing a Cosmic mission cancels its batch, even when the same recipe is available again. The reason appears in chat. A changed recipe or unexpected HQ material mix, missing items, a failed or unconfirmed synthesis or a timeout stops the batch.
 
 ## Live advice and Auto
 

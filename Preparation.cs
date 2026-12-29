@@ -298,10 +298,48 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
     internal bool Reopening { get; private set; }
     internal bool OpenRequested { get; set; }
     private byte[]? qualityMix;
+    private long ingredientSentAt;
+    private int pendingSlot = -1, pendingCount;
+
+    // Inventory includes the quantities already selected in the notebook.
+    internal static int RequiredHq(int amount, int nq, int hq, int stockNq, int stockHq)
+    {
+        if (nq + hq >= amount || nq > stockNq || hq > stockHq || stockNq + stockHq < amount)
+            return -1;
+        int target = amount - stockNq;
+        return target > hq ? target : -1;
+    }
+
+    internal bool PlanIngredients(ReadOnlySpan<byte> target, ReadOnlySpan<bool> filling)
+    {
+        if (target.SequenceEqual(qualityMix)) return true;
+        if (qualityMix != null)
+        {
+            if (qualityMix.Length != target.Length) return false;
+            for (int i = 0; i < target.Length; i++)
+                if (qualityMix[i] != target[i] && (!filling[i] || target[i] < qualityMix[i])) return false;
+        }
+        qualityMix = target.ToArray();
+        return true;
+    }
+
+    internal bool IngredientTimedOut(long time) => pendingSlot >= 0 && time - ingredientSentAt >= 5000;
+
+    internal bool RequestIngredient(int slot, int selected, long time)
+    {
+        if (pendingSlot >= 0 && (time - ingredientSentAt < 75 || pendingSlot == slot && pendingCount == selected)) return false;
+        pendingSlot = slot;
+        pendingCount = selected;
+        ingredientSentAt = time;
+        Message = "Assigning missing materials...";
+        return true;
+    }
     internal bool SameMix(ReadOnlySpan<byte> hq)
     {
         qualityMix ??= hq.ToArray();
-        return hq.SequenceEqual(qualityMix);
+        if (!hq.SequenceEqual(qualityMix)) return false;
+        pendingSlot = -1;
+        return true;
     }
 
     internal void LeaveStance(long time)

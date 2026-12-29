@@ -154,6 +154,22 @@ static class PreparationChecks
         ice.Enter();
         check(ice.Complete(50) && ice.Options == overrides && ice.Options.MaxMaterialMiracle == 1,
             "per-craft Miracle cap survives repeat");
+        check(Preparation.RequiredHq(3, 0, 0, 0, 7) == 3, "HQ only fills all three slots");
+        check(Preparation.RequiredHq(5, 2, 0, 2, 4) == 3, "preserve selected NQ and use HQ shortfall");
+        check(Preparation.RequiredHq(5, 1, 1, 2, 4) == 3, "account for existing HQ and unused NQ");
+        check(Preparation.RequiredHq(5, 2, 3, 2, 4) == -1, "leave complete ingredient alone");
+        check(Preparation.RequiredHq(5, 2, 0, 2, 2) == -1, "insufficient total inventory");
+        check(Preparation.RequiredHq(5, 2, 0, 5, 5) == -1, "do not substitute HQ with sufficient NQ");
+        var mix = new Preparation(recipe, 1, null, null, true, 0, 3);
+        check(mix.SameMix([0, 1]) && mix.PlanIngredients([2, 1], [true, false]), "NQ depleted on repeat");
+        check(!mix.PlanIngredients([2, 2], [true, false]) && !mix.PlanIngredients([1, 1], [true, false]),
+            "preserve manually selected rows and reject unexpected mix change");
+        check(mix.RequestIngredient(0, 1, 0) && !mix.RequestIngredient(0, 1, 1000) &&
+            !mix.IngredientTimedOut(4999) && mix.IngredientTimedOut(5000), "never repeat unconfirmed increments");
+        check(mix.RequestIngredient(0, 2, 1100) && !mix.RequestIngredient(1, 0, 1110) &&
+            mix.RequestIngredient(1, 0, 1200), "throttle and advance ingredient callbacks");
+        check(!mix.SameMix([3, 1]) && mix.SameMix([2, 1]) && mix.RequestIngredient(0, 1, 2000),
+            "verify actual mix before start and allow next craft");
         var retry = new Preparation(recipe, 1, null, null, true, 0, 3);
         retry.Enter();
         retry.Complete(100);

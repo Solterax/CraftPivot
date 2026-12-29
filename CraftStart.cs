@@ -285,7 +285,7 @@ public sealed unsafe partial class Plugin
             { CancelPreparation("Trial cancelled."); return; }
             var addon = (AtkUnitBase*)gui.GetAddonByName(p.Recipe.Cosmic ? "WKSRecipeNotebook" : "RecipeNote").Address;
             if (addon == null || !addon->IsReady || !addon->IsVisible || addon->NumBlockingAddons > 0) return;
-            if (!p.PreviewOnly && p.Trial == null) CheckMaterials(p, now, true, out _, out _);
+            if (!p.PreviewOnly && p.Trial == null) CheckMaterials(p, addon, now, true, out _, out _);
             if (conditions[ConditionFlag.Crafting])
             {
                 p.LeaveStance(now);
@@ -326,7 +326,7 @@ public sealed unsafe partial class Plugin
             InterruptBatch($"{p.Message} Completed {p.Done} of {p.Total}.");
     }
 
-    private bool CheckMaterials(Preparation p, long now, bool captureOnly, out int craftsmanship, out int control)
+    private bool CheckMaterials(Preparation p, AtkUnitBase* addon, long now, bool captureOnly, out int craftsmanship, out int control)
     {
         craftsmanship = control = 0;
         var note = RecipeNote.Instance();
@@ -335,19 +335,69 @@ public sealed unsafe partial class Plugin
         var entry = list->SelectedRecipe;
         if (entry == null || entry->RecipeId != p.Recipe.Id) return false;
         Span<byte> hq = stackalloc byte[entry->Ingredients.Length];
-        int index = 0;
-        foreach (var ingredient in entry->Ingredients)
+        Span<bool> filling = stackalloc bool[hq.Length];
+        filling.Clear();
+        int slot = -1, selected = 0;
+        bool useHq = false;
+        for (int i = 0; i < hq.Length; i++)
         {
-            if (ingredient.Amount > 0 && ingredient.NQCount + ingredient.HQCount != ingredient.Amount)
+            ref var ingredient = ref entry->Ingredients[i];
+            hq[i] = ingredient.HQCount;
+            int count = ingredient.NQCount + ingredient.HQCount;
+            if (ingredient.Amount == 0 || count == ingredient.Amount) continue;
+            if (captureOnly || p.Refreshing(now)) return false;
+            var inv = InventoryManager.Instance();
+            uint id = ingredient.ItemId;
+            if (inv == null || id == 0) return false;
+            int target = Preparation.RequiredHq(ingredient.Amount, ingredient.NQCount, ingredient.HQCount,
+                inv->GetInventoryItemCount(id), inv->GetInventoryItemCount(id, true));
+            if (target < 0)
             {
-                if (!captureOnly && !p.Refreshing(now))
-                {
-                    if (p.Done > 0) WaitForStart(p, now, "Recipe ingredients are not fully assigned.");
-                    else CancelPreparation("Assign all recipe ingredients before starting.");
-                }
+                if (p.Done > 0) WaitForStart(p, now, "Recipe ingredients are not fully assigned.");
+                else CancelPreparation(MaterialShortage(p) ?? "Assign all recipe ingredients before starting.");
                 return false;
             }
-            hq[index++] = ingredient.HQCount;
+            hq[i] = (byte)target;
+            filling[i] = true;
+            if (slot >= 0) continue;
+            slot = i;
+            selected = count;
+            useHq = ingredient.NQCount == ingredient.Amount - target;
+        }
+        if (slot >= 0)
+        {
+            if (!p.PlanIngredients(hq, filling))
+            {
+                CancelPreparation("HQ materials changed. Check the recipe before restarting.");
+                return false;
+            }
+            // Never resend an increment until the previous selection is visible.
+            if (!p.RequestIngredient(slot, selected, now))
+            {
+                if (p.IngredientTimedOut(now)) CancelPreparation("Ingredient selection was not confirmed. Check your materials.");
+                return false;
+            }
+            journal.Write(CraftLevel.Debug, $"Recipe #{p.Recipe.Id} selecting {(useHq ? "HQ" : "NQ")} ingredient in slot {slot + 1}, {selected} already assigned.");
+            if (p.Recipe.Cosmic)
+            {
+                if (!PressNativeButton(addon, addon->GetComponentButtonById(useHq ? 40u : 39u)))
+                    CancelPreparation("Could not select Cosmic materials. Assign them in the crafting log.");
+            }
+            else
+            {
+                var logWindow = (AddonRecipeNote*)addon;
+                if (slot >= logWindow->Ingredients.Length || logWindow->Ingredients[slot].QuantityIncrementButtonHq == null)
+                {
+                    CancelPreparation("Select this ingredient manually in the crafting log.");
+                    return false;
+                }
+                AtkValue* args = stackalloc AtkValue[3];
+                args[0] = new() { Type = AtkValueType.Int, Int = 6 };
+                args[1] = new() { Type = AtkValueType.UInt, UInt = (uint)slot | (useHq ? 0x10000u : 0u) };
+                args[2] = new() { Type = AtkValueType.Int, Int = 0 };
+                addon->FireCallback(3, args, false);
+            }
+            return false;
         }
         if (!p.SameMix(hq))
         {
@@ -459,7 +509,7 @@ public sealed unsafe partial class Plugin
         if (TrialDialog() != null) { CancelPreparation("Trial settings opened. Start cancelled."); return; }
         var addon = (AtkUnitBase*)gui.GetAddonByName(selected.Cosmic ? "WKSRecipeNotebook" : "RecipeNote").Address;
         if (addon == null || !addon->IsVisible || !addon->IsReady || addon->NumBlockingAddons > 0) return;
-        if (!CheckMaterials(p, now, false, out var craftsmanship, out var control)) return;
+        if (!CheckMaterials(p, addon, now, false, out var craftsmanship, out var control)) return;
         var inv = InventoryManager.Instance();
         var am = ActionManager.Instance();
         if (inv == null || am == null || am->AnimationLock > 0 || am->ActionQueued || am->CastActionId != 0
