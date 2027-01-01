@@ -49,6 +49,60 @@ public sealed unsafe partial class Plugin
         return wks->State.CurrentMission.MissionUnitRowId;
     }
 
+    // Read the active mission objective on the game thread. An absent timer is untimed.
+    private int MissionActionsLeft(uint recipe)
+    {
+        if (!CosmicRecipe(recipe) || ActiveMissionId() == 0) return int.MaxValue;
+        var ui = UIState.Instance();
+        if (ui == null || ui->MassivePcContentTodo.Director == null) return int.MaxValue;
+        var timer = ui->MassivePcContentTodo.Director->MassivePcContentTodos[1][1];
+        if (!timer.Enabled || timer.EndTimestamp <= 0) return int.MaxValue;
+        long now = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.GetServerTime();
+        return Timing.ActionsLeft(timer.EndTimestamp - now, config.TimingMode, config.IntervalMs);
+    }
+
+    private int MissionAttempts(uint recipe) =>
+        preparation is { TiedToMission: true } p && p.Recipe.Id == recipe &&
+        p.MissionId != 0 && p.MissionId == ActiveMissionId() ? Math.Max(1, p.Total - p.Done) : 1;
+
+    private Restoration? LiveRewards(uint id, RecipeStats stats, int cap, bool expert, int minimum)
+    {
+        var rewards = RewardsFor(id, stats, cap, expert, minimum);
+        if (rewards is not { Mission: true }) return rewards;
+        ushort active = ActiveMissionId();
+        if (active == 0 || !data.GetExcelSheet<WKSMissionUnit>().TryGetRow(active, out var unit) ||
+            unit.GoldStarRequirement == 0 || unit.WKSMissionRecipe.RowId == 0 ||
+            !unit.WKSMissionRecipe.Value.Recipe.Any(x => x.RowId == id)) return rewards;
+        var manager = WKSManager.Instance();
+        if (manager == null || !manager->IsLoaded) return rewards;
+        return rewards.ForRemainingScore((long)unit.GoldStarRequirement - manager->State.CurrentMission.ScoreUInt);
+    }
+
+    private int MissionBudget(uint recipe, RecipeStats stats, State state)
+    {
+        int left = MissionActionsLeft(recipe);
+        if (left == int.MaxValue) return left;
+        var manager = WKSManager.Instance();
+        if (manager == null || !manager->IsLoaded) return left;
+        var current = manager->State.CurrentMission;
+        bool gold = current.Rank == WKSMissionModule.MissionRank.Gold;
+        int attempts = MissionAttempts(recipe);
+        if (attempts > 1 && !gold && preparation is { } batch &&
+            data.GetExcelSheet<WKSMissionUnit>().TryGetRow(current.MissionUnitRowId, out var unit))
+        {
+            uint score = current.ScoreUInt;
+            batch.Pace.Observe(batch.Done, score);
+            int needed = batch.Pace.ForTier(attempts, score, unit.SilverStarRequirement, unit.GoldStarRequirement);
+            // Give the current item extra room only when the timer cannot cover
+            // all requested crafts. Never release the last future craft's reserve.
+            int full = Expert.EstimateActions(stats, new State(1, 0, 0, stats.Durability, stats.MaxCp));
+            if (left < (long)full * attempts) attempts = Math.Max(2, needed);
+        }
+        var fresh = new State(1, 0, 0, stats.Durability, stats.MaxCp);
+        return MissionActions.Budget(left, attempts, Expert.EstimateActions(stats, state),
+            Expert.EstimateActions(stats, fresh), gold);
+    }
+
     private MissionActions? ReadMission()
     {
         var wks = WKSManager.Instance();

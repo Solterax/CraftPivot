@@ -55,6 +55,28 @@ public sealed unsafe partial class Plugin
         return ms < 500 ? m.Stage : $"{m.Stage}   {ms / 1000d:F1}s";
     }
 
+    private void Unavailable(Move move, long now, string reason, bool rejected = false)
+    {
+        if (snapshot is not { } x || pending is not { IsCompletedSuccessfully: true, Result: { } prior }) return;
+        if (!auto.Reject(move, now, reason, rejected)) return;
+        var excluded = auto.Excluded;
+        bool relax = prior.FinishStall && config.EndCraftIfStalled;
+        int minimum = x.R.Target == 0 || relax ? 0 : requiredQuality;
+        var token = cancel!.Token;
+        var measure = measurement = new Measurement { Stage = $"Replanning without {Solver.Name(move)}" };
+        auto.Pause(measure.Stage);
+        StopForecast();
+        pending = Task.Run(() =>
+        {
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            var alternative = Solver.Alternative(x.R, x.S, excluded, minimum, token);
+            measure.Us = (long)System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMicroseconds;
+            measure.Bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            return relax && alternative != null ? alternative with { FinishStall = true } : alternative;
+        }, token);
+    }
+
     private void TryAuto(long now)
     {
         if (!auto.Running) return;
@@ -71,6 +93,12 @@ public sealed unsafe partial class Plugin
         if (pending == null || !pending.IsCompleted) { auto.Pause(SolverWait(now)); return; }
         if (!pending.IsCompletedSuccessfully || pending.Result is not { } plan)
         {
+            if (auto.Excluded != 0 && pending.IsCompletedSuccessfully)
+            {
+                auto.Stop("Auto stopped. No safe route around unavailable actions.", CraftLevel.Warning);
+                Stop(); // Rebuild normal advice for manual play or a new Auto attempt.
+                return;
+            }
             auto.Stop(pending.IsFaulted ? "Auto stopped. Solver error." : "Auto stopped. No reliable finish found.",
                 pending.IsFaulted ? CraftLevel.Error : CraftLevel.Warning);
             return;
@@ -85,60 +113,55 @@ public sealed unsafe partial class Plugin
         var move = plan.Moves[0];
         if (Specialist.CostsItem(move))
         {
-            if (!config.Delineations || !x.S.Special.Can(move)) { auto.Stop("Specialist action unavailable."); return; }
+            if (!config.Delineations || !x.S.Special.Can(move)) { Unavailable(move, now, "Specialist action unavailable."); return; }
         }
         else if (move == Move.Miracle)
         {
             if (x.S.Miracles < 1 || x.S.MiracleActive)
-            { auto.Pause(x.S.MiracleActive ? "Material Miracle already active" : "No Material Miracle charge"); return; }
+            { Unavailable(move, now, x.S.MiracleActive ? "Material Miracle already active" : "No Material Miracle charge"); return; }
         }
         else if (move == Move.FinalAppraisal || ExpertRisk.Risk(move) && x.S.Steady == 0)
         {
-            if (live?.Expert != true || !plan.Recheck || !new ExpertRisk(ExpertRisk.Objective(x.R, requiredQuality)).Allowed(x.R, x.S, move))
-            { auto.Stop("Expert action no longer safe. Recheck the craft."); return; }
+            bool ordinary = live?.Expert == false && x.R.HqCap > 0 && requiredQuality == 0 &&
+                move is Move.Hasty or Move.Daring && plan.Moves.Length > 1 &&
+                Solver.Replay(x.R, x.S, plan.Moves[1..]) is { } suffix &&
+                Completion.SpareTouch(x.R, x.S, suffix)?.Moves[0] == move;
+            bool rescue = move == Move.Rapid && plan.FinishStall && config.EndCraftIfStalled &&
+                (Completion.TryRescueRapid(x.R, x.S, requiredQuality, out _) || Completion.LastChance(x.R, x.S, requiredQuality, out _));
+            if (!plan.Recheck || !rescue && !ordinary && (live?.Expert != true && !plan.Evaluated ||
+                !new ExpertRisk(plan.Evaluated ? requiredQuality : ExpertRisk.Objective(x.R, requiredQuality)).Allowed(x.R, x.S, move, plan.Evaluated)))
+            { auto.Stop("Action no longer safe. Recheck the craft."); return; }
         }
-        else if (!Solver.Advance(x.R, x.S, Solver.Skills[(int)move - 1], out var n, replay: plan.FromRaphael) ||
+        else if (!Solver.Advance(x.R, x.S, Solver.Skills[(int)move - 1], out var n, replay: plan.FromRaphael || plan.Evaluated) ||
                 !Completion.Allowed(x.R, n, minimum))
         {
             auto.Stop("Auto stopped. Invalid move or insufficient required quality.");
             return;
         }
         var id = FindAction(player.ClassJob.RowId, move);
-        if (id == 0) { auto.Stop("Auto stopped. Unknown action."); return; }
+        if (id == 0) { Unavailable(move, now, $"Unknown action: {Solver.Name(move)}"); return; }
         var type = id >= 100000 ? ActionType.CraftAction : ActionType.Action;
         if (conditions[Dalamud.Game.ClientState.Conditions.ConditionFlag.ExecutingCraftingAction])
         { auto.Pause("Finishing previous action"); return; }
         var status = am->GetActionStatus(type, id);
         if (status != 0)
         {
-            auto.Pause($"{Solver.Name(move)} unavailable (game code {status})");
-            // A manual click must only attempt the displayed move. In Auto, allow transient
-            // status updates to settle before looking for a game-ready finishing move.
-            if (!auto.Continuous || now - changed < 1500) return;
-            bool Usable(Move candidate)
-            {
-                uint action = FindAction(player.ClassJob.RowId, candidate);
-                return (x.R.Target > 0 || candidate != Move.Delicate) && action >= 100000 && am->GetActionStatus(ActionType.CraftAction, action) == 0;
-            }
-            var fallback = Completion.Immediate(x.R, x.S, minimum, Usable);
-            if (fallback == null) return;
-            move = fallback.Moves[0];
-            id = FindAction(player.ClassJob.RowId, move);
-            type = ActionType.CraftAction;
+            Unavailable(move, now, $"{Solver.Name(move)} unavailable (game code {status})");
+            return;
         }
         if (Read() != snapshot || !auto.Running) { auto.Pause("Craft changed. Rechecking step"); return; }
         status = am->GetActionStatus(type, id);
-        if (status != 0) { auto.Pause($"{Solver.Name(move)} unavailable (game code {status})"); return; }
+        if (status != 0) { Unavailable(move, now, $"{Solver.Name(move)} unavailable (game code {status})"); return; }
         var usable = mission.Usable((uint)recipeId, x.S.Miracles, x.S.Charges);
         if (move == Move.Miracle && usable.Miracles == 0 || move == Move.Steady && usable.Steady == 0)
-        { auto.Pause($"No {Solver.Name(move)} charge"); return; }
+        { Unavailable(move, now, $"No {Solver.Name(move)} charge"); return; }
         int delay = Timing.Delay(move, config.TimingMode, config.IntervalMs);
         long sentAt = Environment.TickCount64;
         diagnostics.Record(sentAt, $"Send {Solver.Name(move)} ({type} {id}) at step {x.S.Step} | " +
             $"Plan {Solver.Name(plan.Moves[0])} Delay {(auto.Single ? 0 : delay)}ms Poll age {sentAt - now}ms", level: CraftLevel.Information);
-        auto.Sent(move, now, x.S, delay, wasteEffect);
         bool accepted = am->UseAction(type, id);
         diagnostics.Record(Environment.TickCount64, $"UseAction returned {accepted}");
-        if (!accepted) auto.Stop("Auto stopped. Game rejected the action.");
+        if (accepted) auto.Sent(move, now, x.S, delay, wasteEffect);
+        else Unavailable(move, now, $"Game rejected {Solver.Name(move)}", rejected: true);
     }
 }

@@ -36,36 +36,41 @@ internal sealed class SimulationQuality
 // Snapshot everything on the framework thread. The worker has no game or inventory handles.
 internal sealed record SimulationInput(MacroInput Recipe, int Target, int Minimum, int Flags,
     double[][][] Rates, Raphael? Rotation, bool Expanded, bool SpecialistEnabled, int Stock,
-    int Miracles, int Charges, int TimingMode, int IntervalMs, int Count, int Seed, bool EndCraftIfStalled = false);
+    int Miracles, int Charges, int TimingMode, int IntervalMs, int Count, int Seed, bool EndCraftIfStalled = false, Restoration? Rewards = null, bool UseNeuralAssist = false);
 
-internal enum TrialOutcome { Success, Stalled, Blocked, Limit, BelowMinimum }
+internal enum TrialOutcome { Success, Stalled, Blocked, Limit, BelowMinimum, Broken }
 internal readonly record struct Trial(TrialOutcome Outcome, int Quality, int Steps, int Heart, int Quick, int Rerolls,
     int Miracles, int Steady);
 
 internal sealed record TrialTotals(int Done = 0, int Success = 0, int Target = 0, int Max = 0, long Quality = 0,
     long Steps = 0, int Heart = 0, int Quick = 0, int Rerolls = 0, int Miracles = 0, int Steady = 0,
-    int Blocked = 0, int Limited = 0, int BelowMinimum = 0)
+    int Blocked = 0, int Limited = 0, int BelowMinimum = 0, long Chance = 0, long Passed = 0, int Eligible = 0, int Middle = 0, int Top = 0, int Broken = 0)
 {
     internal TrialTotals Merge(TrialTotals b) => new(Done + b.Done, Success + b.Success, Target + b.Target,
         Max + b.Max, Quality + b.Quality, Steps + b.Steps, Heart + b.Heart, Quick + b.Quick,
         Rerolls + b.Rerolls, Miracles + b.Miracles, Steady + b.Steady, Blocked + b.Blocked,
-        Limited + b.Limited, BelowMinimum + b.BelowMinimum);
+        Limited + b.Limited, BelowMinimum + b.BelowMinimum, Chance + b.Chance, Passed + b.Passed, Eligible + b.Eligible, Middle + b.Middle, Top + b.Top, Broken + b.Broken);
 
     internal int Items => Heart + Quick + Rerolls;
     internal TrialTotals Add(Trial t, SimulationInput input)
     {
         bool ok = t.Outcome == TrialOutcome.Success;
-        return new(Done + 1, Success + (ok ? 1 : 0), Target + (ok && t.Quality >= input.Target ? 1 : 0),
+        int Hit(int threshold) => ok && t.Quality >= threshold ? 1 : 0;
+        var tiers = input.Rewards;
+        return new(Done + 1, Success + (ok ? 1 : 0), Target + Hit(tiers is { FixedTarget: > 0 } ? tiers.FixedTarget : input.Target),
             Max + (ok && t.Quality >= input.Recipe.Stats.Target ? 1 : 0), Quality + t.Quality, Steps + t.Steps,
             Heart + t.Heart, Quick + t.Quick, Rerolls + t.Rerolls, Miracles + t.Miracles, Steady + t.Steady,
             Blocked + (t.Outcome == TrialOutcome.Blocked ? 1 : 0), Limited + (t.Outcome == TrialOutcome.Limit ? 1 : 0),
-            BelowMinimum + (t.Outcome == TrialOutcome.BelowMinimum ? 1 : 0));
+            BelowMinimum + (t.Outcome == TrialOutcome.BelowMinimum ? 1 : 0),
+            Chance + (ok ? HqChance.Percent(t.Quality, input.Recipe.Stats.HqCap) : 0), Passed + (ok ? t.Quality : 0),
+            Eligible + (tiers == null ? 0 : Hit(tiers.Low)), Middle + (tiers == null ? 0 : Hit(tiers.Mid)),
+            Top + (tiers == null ? 0 : Hit(tiers.High)), Broken + (t.Outcome == TrialOutcome.Broken ? 1 : 0));
     }
 }
 
 // Only the first move is fixed. Subsequent choices use the simulated state.
 internal sealed record Continuation(State Start, SimulationBatch.Decision First, int Waits,
-    int MiracleMs, bool Resin, bool QuickAvailable);
+    int MiracleMs, bool Resin, bool QuickAvailable, int ActionsLeft = int.MaxValue);
 
 internal sealed record FinishForecast(int Done = 0, int Success = 0, int Max = 0, long Quality = 0, int Actions = 0)
 {
@@ -202,7 +207,7 @@ internal static class Simulation
         Continuation? live = null)
     {
         var recipe = input.Recipe;
-        var r = recipe.Stats with { Target = input.Target };
+        var r = recipe.Stats with { Target = input.Rewards is { FixedTarget: > 0 } rewards && input.Target > 0 ? Math.Min(input.Target, rewards.FixedTarget) : input.Target };
         var s = live?.Start ?? new State(1, 0, recipe.Initial, r.Durability, r.MaxCp, CanFree: Solver.Unlocked(Move.Perfection, r.Level),
             Miracles: input.Miracles, Charges: input.Charges);
         var random = new Random(seed);
@@ -227,12 +232,13 @@ internal static class Simulation
             }
             else if (input.SpecialistEnabled)
                 s.Special = new(input.Stock - heart - quick - observations, observations < 3 && Solver.Unlocked(Move.CarefulObservation, r.Level),
-                    heart == 0 && !s.Heart && Solver.Unlocked(Move.HeartAndSoul, r.Level), quick == 0 && s.Inn == 0 && Solver.Unlocked(Move.QuickInnovation, r.Level), 3 - observations);
+                    heart == 0 && !s.Heart && Solver.Unlocked(Move.HeartAndSoul, r.Level), quick == 0 && s.Inn == 0 && Solver.Unlocked(Move.QuickInnovation, r.Level), 3 - observations, Enabled: input.Stock > 0);
             int c = (int)s.Condition;
             var rates = input.Rates[s.MiracleActive ? 1 : 0];
             var rerolls = input.Rates[s.MiracleActive ? 4 : 3];
             bool resin = live?.Resin ?? (recipe.Id == 37987 && input.Miracles == 1);
-            var key = new SimulationBatch.DecisionKey(s, waits, tail);
+            int left = live is { ActionsLeft: < int.MaxValue } ? Math.Max(0, live.ActionsLeft - actionsUsed) : int.MaxValue;
+            var key = new SimulationBatch.DecisionKey(s, waits, tail, left, s.MiracleActive ? remainingMs : 0);
             SimulationBatch.Decision decision;
             if (live != null && actionsUsed == 0) decision = live.First;
             else if (cache == null || !cache.Decisions.Claim(key, token, out decision))
@@ -242,26 +248,21 @@ internal static class Simulation
                     bool share = false;
                     bool progressOnly = r.Target == 0;
                     var plan = progressOnly ? Solver.ProgressRoute(r, s, 0, token)
-                        : ReliableRotation.Choose(input.Rotation, recipe.Id, r, s, input.Flags, recipe.Expert, token);
-                    if (!progressOnly && plan == null && recipe.Expert)
+                        : input.Rewards?.Choose(r, s, recipe.Id, input.Rotation, tail, rates[(int)Condition.Normal], token)
+                          ?? ReliableRotation.Choose(input.Rotation, recipe.Id, r, s, input.Flags, recipe.Expert, token);
+                    if (!progressOnly && plan == null)
                     {
-                        bool hard = !resin && ExpertRisk.Eligible(r, s, input.Minimum);
-                        bool reroll = s.Special.Can(CarefulObservation);
-                        plan = Expert.PlanStep(r, s, input.Minimum, rates[c], reroll ? rerolls[c] : rates[c], tail, waits,
-                            token, resin, hard ? rates : null, hard && reroll ? rerolls : null,
-                            input.Expanded ? 0 : ExpertRisk.Classic);
+                        bool hard = recipe.Expert && !resin && ExpertRisk.Eligible(r, s, input.Minimum);
+                        bool reroll = !recipe.Expert || s.Special.Can(CarefulObservation);
+                        var planner = input.UseNeuralAssist ? NeuralAssist.Solver : CraftSolver.Default;
+                        plan = planner.Recommend(r, s, input.Minimum, rates[c], reroll ? rerolls[c] : rates[c],
+                            tail, waits, token, resin, hard ? rates : null, hard && reroll ? rerolls : null,
+                            input.Expanded, left, input.Flags, recipe.Expert, input.EndCraftIfStalled,
+                            input.Rates[0][0], remainingMs, out share);
                     }
-                    else if (!progressOnly && plan == null)
-                    {
-                        plan = (resin ? Resin.Project(r, s, token, rates[c]) : null) ?? Solver.Solve(r, s, token, tail);
-                        plan = Lookahead.Choose(r, s, plan, rates[c], input.Minimum);
-                        plan = Solver.PreserveStacks(r, s, plan, token);
-                        var ordinary = plan;
-                        plan = Specialist.Improve(r, s, plan, rerolls[c], input.Minimum);
-                        share = ReferenceEquals(ordinary, plan);
-                        plan = Completion.Ensure(r, s, plan, input.Minimum, token);
-                    }
-                    if (!progressOnly) plan = Completion.OnStall(r, s, plan, input.EndCraftIfStalled, token);
+                    if (!progressOnly && !recipe.Expert && plan?.Evaluated != true)
+                        plan = Completion.BeforeDeadline(r, s, plan, input.Minimum, left, token);
+                    if (!progressOnly) plan = Completion.OnStall(r, s, plan, input.EndCraftIfStalled, token, input.Minimum);
                     decision = SimulationBatch.Decision.From(plan);
                     // Only alias ordinary decisions where Improve cannot spend a delineation.
                     if (share && s.Special != default)
@@ -297,19 +298,35 @@ internal static class Simulation
                 s.MiracleActive = remainingMs > 0;
                 continue;
             }
+            var actionRisk = decision.Evaluated ? new ExpertRisk(input.Minimum) : risk;
             if (move == FinalAppraisal)
             {
-                if (!decision.Recheck || !risk.Allowed(r, s, move)) return End(TrialOutcome.Blocked);
+                if (!decision.Recheck || !actionRisk.Allowed(r, s, move, decision.Evaluated)) return End(TrialOutcome.Blocked);
                 s = ExpertRisk.WithAppraisal(s);
                 s.MiracleActive = remainingMs > 0;
                 continue;
             }
             double roll = actions.NextDouble();
             State next = default;
-            bool valid = ExpertRisk.Risk(move) && s.Steady == 0
-                ? decision.Recheck && risk.Allowed(r, s, move) &&
-                  risk.Apply(r, s, move, roll, out next, out var needsBuff) && !needsBuff
-                : Solver.Advance(r, s, Solver.Skills[(int)move - 1], out next, replay: decision.FromRaphael);
+            bool rescue = move == Rapid && decision.FinishStall && decision.Recheck && input.EndCraftIfStalled;
+            bool valid;
+            if (rescue && Completion.LastChance(r, s, input.Minimum, out var success))
+            {
+                if (roll < ExpertRisk.Chance(s, Rapid)) next = success;
+                else if (!Solver.Advance(r, s, new Skill(None, "Miss", 1, 0, 10), out next))
+                {
+                    s.Step++;
+                    return End(TrialOutcome.Broken);
+                }
+                valid = true;
+            }
+            else valid = rescue
+                ? Completion.TryRescueRapid(r, s, input.Minimum, out _) &&
+                  new ExpertRisk(input.Minimum).Apply(r, s, move, roll, out next, out _)
+                : ExpertRisk.Risk(move) && s.Steady == 0
+                ? decision.Recheck && actionRisk.Allowed(r, s, move, decision.Evaluated) &&
+                  actionRisk.Apply(r, s, move, roll, out next, out var needsBuff) && !needsBuff
+                : Solver.Advance(r, s, Solver.Skills[(int)move - 1], out next, replay: decision.FromRaphael || decision.Evaluated);
             if (!valid || !Completion.Allowed(r, next, r.Target == 0 || decision.FinishStall ? 0 : input.Minimum)) return End(TrialOutcome.Blocked);
             if (move == Eye) next.Q = recipe.Stats.Target;
             waits = Expert.CountWaits(s, next, waits);

@@ -1,9 +1,13 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.20.46.0</Version>
+    <Version>0.20.63.0</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <Authors>Solterax</Authors>
   </PropertyGroup>
-  <ItemGroup><Compile Remove="tests/**/*.cs" /></ItemGroup>
+  <ItemGroup><Compile Remove="tests/**/*.cs;Solver/**/*.cs;NeuralAssist/**/*.cs" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="Solver/CraftPivot.Solver.csproj" />
+    <ProjectReference Include="NeuralAssist/CraftPivot.NeuralAssist.csproj" />
+  </ItemGroup>
 </Project>

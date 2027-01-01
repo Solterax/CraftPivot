@@ -27,9 +27,12 @@ public sealed unsafe partial class Plugin
     private void InterruptBatch(string reason)
     {
         if (preparation is { } p)
+        {
+            diagnostics?.BatchEvent(Environment.TickCount64, $"Interrupted | Mission={p.MissionId} Live={p.Live} Returning={p.Returning} Reopening={p.Reopening} Selected={context.Selection?.Id} SelectedCosmic={context.Selection?.Cosmic}");
             log.Warning($"Batch interrupted. {reason} Recipe={p.Recipe.Id} Cosmic={p.Recipe.Cosmic} " +
                 $"Mission={p.MissionId} Completed={p.Done}/{p.Total} Live={p.Live} Returning={p.Returning} " +
                 $"Reopening={p.Reopening} Selected={context.Selection?.Id} SelectedCosmic={context.Selection?.Cosmic}");
+        }
         string message = $"Batch stopped. {reason}";
         auto.Stop(message);
         CancelPreparation(message);
@@ -45,6 +48,7 @@ public sealed unsafe partial class Plugin
             CancelPreparation("Craft failed or changed. Batch stopped.");
             return;
         }
+        diagnostics?.BatchEvent(Environment.TickCount64, $"Confirmed craft {p.Done + 1}/{p.Total}.");
         if (!p.Complete(Environment.TickCount64))
         {
             CancelPreparation($"Completed {p.Done} of {p.Total}.");
@@ -173,15 +177,22 @@ public sealed unsafe partial class Plugin
 
     private void CancelPreparation(string? message = null)
     {
-        if (preparation is { PreviewOnly: false } batch)
+        if (preparation is { } batch)
         {
-            craftCount = 1;
-            journal?.Write(batch.Done < batch.Total && message != null ? CraftLevel.Warning : CraftLevel.Information,
-                $"Batch recipe #{batch.Recipe.Id} ended after {batch.Done}/{batch.Total}. {message ?? "Cancelled."}");
+            if (!batch.PreviewOnly) craftCount = 1;
+            diagnostics?.EndBatch(Environment.TickCount64,
+                $"Batch recipe #{batch.Recipe.Id} ended after {batch.Done}/{batch.Total}. {message ?? "Cancelled."}",
+                batch.Done < batch.Total && message != null);
         }
         StopMaintenance();
         preparation = null;
         prepError = message;
+    }
+
+    private void RejectPreparation(string reason)
+    {
+        prepError = reason;
+        diagnostics.EndBatch(Environment.TickCount64, reason, true);
     }
 
     private void BeginPreparation(Preview recipe, long now, int? count = null, TrialSettings? trial = null, BatchOptions? options = null)
@@ -190,11 +201,12 @@ public sealed unsafe partial class Plugin
         prepRecipe = recipe.Id;
         prepError = null;
         if (objects.LocalPlayer is not { } player) return;
+        diagnostics.StartBatch(now, recipe.Id, recipe.Name, $"Count {count ?? (countRecipe == recipe.Id ? craftCount : 1)} | Job {player.ClassJob.RowId} | Cosmic {recipe.Cosmic} | Trial {trial != null}");
         if (!data.GetExcelSheet<Recipe>().TryGetRow(recipe.Id, out var row) ||
             row.CraftType.RowId > 7 || row.CraftType.RowId + 8 == player.ClassJob.RowId &&
             !ConditionBook.Supported(RecipeTable(row, player.Level).ConditionsFlag))
         {
-            prepError = "Recipe or condition unavailable. Check for a Craft Pivot update.";
+            RejectPreparation("Recipe or condition unavailable. Check for a Craft Pivot update.");
             return;
         }
         var foodId = BatchOptions.Item(config.UseSupplies, config.Food, options?.FoodId, options?.FoodHq);
@@ -203,14 +215,14 @@ public sealed unsafe partial class Plugin
         var medicine = medicineId.HasValue ? LookupSupply(medicineId.Value) : null;
         if (foodId.HasValue && food?.Status != 48 || medicineId.HasValue && medicine?.Status != 49)
         {
-            prepError = "Select both food and medicine first.";
+            RejectPreparation("Select both food and medicine first.");
             return;
         }
         int requestedCount = count ?? (countRecipe == recipe.Id ? craftCount : 1);
         if (trial == null)
         {
             int? limit = AvailableCrafts(recipe);
-            if (limit == 0) { prepError = "No crafts available. Check your materials."; return; }
+            if (limit == 0) { RejectPreparation("No crafts available. Check your materials."); return; }
             requestedCount = BatchCount.Clamp(requestedCount, limit);
         }
         var start = new Preparation(recipe, player.GameObjectId, food, medicine, options?.UseAuto ?? config.AutoOnStart, now, requestedCount, trial)
@@ -220,7 +232,7 @@ public sealed unsafe partial class Plugin
             MissionId = recipe.Cosmic ? ActiveMissionId() : (ushort)0
         };
         if (start.TiedToMission && start.MissionId == 0)
-        { prepError = "No active Cosmic mission. Batch cancelled."; return; }
+        { RejectPreparation("No active Cosmic mission. Batch cancelled."); return; }
         uint job = row.CraftType.RowId + 8;
         if (player.ClassJob.RowId != job)
         {
@@ -228,14 +240,13 @@ public sealed unsafe partial class Plugin
             int gearset = FindGearset(job);
             if (gearset < 0)
             {
-                prepError = $"Save a {name} gearset with its main tool available before starting.";
+                RejectPreparation($"Save a {name} gearset with its main tool available before starting.");
                 return;
             }
             start.ChangeJob(new(job, name, gearset));
         }
         preparation = start;
-        if (!start.PreviewOnly)
-            journal?.Write(CraftLevel.Information, $"Preparing recipe #{start.Recipe.Id} for {start.Total} craft(s).");
+        diagnostics.BatchEvent(now, $"Preparing {start.Total} craft(s) | Job {job} | Mission {start.MissionId} | Auto {start.UseAuto} | {start.Gear} | Food {food?.Name ?? "off"} | Medicine {medicine?.Name ?? "off"}");
     }
 
     private static int FindGearset(uint job)
@@ -261,6 +272,7 @@ public sealed unsafe partial class Plugin
         if (conditions[ConditionFlag.ExecutingCraftingAction] || conditions[ConditionFlag.PreparingToCraft]) return;
         if (change.Confirmed(current, now))
         {
+            diagnostics.BatchEvent(now, $"Confirmed job {current} ({change.Name})");
             p.JobReady(now, context.Selection == null);
             return;
         }
@@ -299,6 +311,7 @@ public sealed unsafe partial class Plugin
         var module = RaptureGearsetModule.Instance();
         if (module == null || FindGearset(change.Target) != change.Gearset)
         { CancelPreparation($"Check your saved {change.Name} gearset."); return; }
+        diagnostics.BatchEvent(now, $"Switch job {current} to {change.Target} ({change.Name}) | Gearset index {change.Gearset}");
         change.Requested(now);
         if (module->EquipGearset(change.Gearset) < 0)
             CancelPreparation($"Could not equip your {change.Name} gearset.");
@@ -415,6 +428,7 @@ public sealed unsafe partial class Plugin
     private void TickPreparation(long now, State? liveState)
     {
         if (preparation is not { } p) return;
+        if (!p.Live && maintenance == null) diagnostics.BatchStatus(now, p.Message);
         if (p.TiedToMission && p.MissionLost(ActiveMissionId()))
         { InterruptBatch("Cosmic mission ended or changed."); return; }
         if (maintenance != null)
@@ -469,7 +483,7 @@ public sealed unsafe partial class Plugin
             if (context.Live || player.ClassJob.RowId != p.TrialPreviewJob ||
                 context.Selection != p.Recipe || ReadSelection() != p.Recipe)
             { CancelPreparation("Recipe or job changed. Trial cancelled."); return; }
-            if (TrialDialog() != null) { preparation = null; return; }
+            if (TrialDialog() != null) { diagnostics.EndBatch(now, "Trial dialog ready.", false); preparation = null; return; }
             OpenNextTrial(p, now);
             return;
         }
@@ -494,6 +508,7 @@ public sealed unsafe partial class Plugin
         var consumed = p.ConfirmItem(fed, medicated, now);
         if (consumed is PrepAction.Food or PrepAction.Medicine)
         {
+            diagnostics.BatchEvent(now, $"{consumed} buff confirmed.");
             activity.Consumed((int)p.Recipe.Id, consumed == PrepAction.Food);
             refreshBag = 0;
         }
@@ -550,6 +565,7 @@ public sealed unsafe partial class Plugin
         }
         if (next == PrepAction.Start)
         {
+            diagnostics.BatchEvent(now, $"Request synthesis {p.Done + 1}/{p.Total} | Food ready {fed} | Medicine ready {medicated}");
             p.Sent(next, now);
             AtkValue callback = new() { Type = AtkValueType.Int, Int = selected.Cosmic ? 6 : 8 };
             addon->FireCallback(1, &callback, true);
@@ -585,7 +601,9 @@ public sealed unsafe partial class Plugin
         p.Sent(next, now);
         // Use the observed status as confirmation even if the client queued the request.
         // Never resend an unconfirmed consumable.
-        if (!am->UseAction(ActionType.Item, supply.ActionId, extraParam: 65535))
+        bool accepted = am->UseAction(ActionType.Item, supply.ActionId, extraParam: 65535);
+        diagnostics.BatchEvent(now, $"Requested {next} {supply.Name} | UseAction returned {accepted}");
+        if (!accepted)
             log.Debug("Item request returned false. Waiting for the buff before starting synthesis.");
     }
 }

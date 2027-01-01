@@ -86,6 +86,31 @@ def report(out, profiles, runs, versions, details):
     print(out / "results.html")
 
 
+def restore_sources(folder, revision):
+    root = folder.parent.parent
+    project = folder/"Expansion.csproj"
+    text = project.read_text()
+    tracked = set(git("ls-tree", "-r", "--name-only", revision).decode().splitlines())
+    if "Solver/CraftPivot.Solver.csproj" in tracked:
+        # Keep the project references relative to the extracted historical tree.
+        deps = [n for n in tracked if n.startswith(("Solver/", "NeuralAssist/")) and
+                n.endswith((".cs", ".csproj", ".net", ".txt", ".md"))]
+    else:
+        classic = "Solver Expert ExpertRisk ExpertClose ExpertFinish Completion Conditions Lookahead ReliableRotation Resin Specialist"
+        includes = ";".join("../../"+name+".cs" for name in classic.split())
+        text = re.sub(r"<ProjectReference [^>]+/>", "", text)
+        extra = '<Import Project="../../ExpertModel.props" />' if "ExpertModel.props" in tracked else ""
+        text = text.replace("</Project>", f'<ItemGroup><Compile Include="{includes}" /></ItemGroup>{extra}</Project>')
+        project.write_text(text)
+        deps = [n for n in tracked if n.startswith("ExpertModel/") or n in ("ExpertModel.props","ExpertEvaluation.cs")]
+    for name in set(re.findall(r"\.\./\.\./(\w+\.cs)", text)) | set(deps):
+        if name == "SimulationEngine.cs" and name not in tracked:
+            continue
+        dest = root/name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(git("show", revision+":"+name))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("game", type=Path, help="Local game folder containing sqpack and ffxivgame.ver")
@@ -117,6 +142,8 @@ def main():
     revision = git("rev-parse","--verify","--end-of-options",args.previous+"^{commit}").decode().strip()
     version = (args.game / "ffxivgame.ver").read_text().strip()
     inputs = sorted(ROOT.glob("*.cs")) + [HERE/name for name in ("Expansion.csproj","Program.cs","compare.py","report.html")]
+    inputs += sorted((ROOT/"Solver").glob("*.cs")) + sorted((ROOT/"NeuralAssist").glob("*.cs"))
+    inputs += sorted((ROOT/"NeuralAssist"/"ExpertModel").glob("*.cs")) + [ROOT/"NeuralAssist"/"ExpertModel"/"expert.net"]
     if args.artisan:
         inputs += [args.artisan]
         settings = args.artisan.with_name("settings.json")
@@ -147,12 +174,7 @@ def main():
         folder.mkdir(parents=True)
         for file in ("Program.cs","Expansion.csproj"):
             shutil.copyfile(HERE/file,folder/file)
-        # Older revisions contain the entire simulation in Simulation.cs.
-        previous_files = set(git("ls-tree", "--name-only", revision).decode().splitlines())
-        for name in set(re.findall(r"\.\./\.\./(\w+\.cs)", (folder/"Expansion.csproj").read_text())):
-            if name == "SimulationEngine.cs" and name not in previous_files:
-                continue
-            (Path(temp)/name).write_bytes(git("show",revision+":"+name))
+        restore_sources(folder, revision)
         for label, dll in zip(("previous","current","artisan"),
                               (build(folder,True),runner,args.artisan.resolve() if args.artisan else None)):
             if not dll:

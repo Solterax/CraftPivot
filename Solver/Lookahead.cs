@@ -12,6 +12,7 @@ static class Lookahead
         bool waiting = plan.Moves[0] == Move.Observe;
         Move[] now = waiting ? plan.Moves[1..] : plan.Moves;
         if (now.Length == 0 || Solver.Skills[(int)now[0] - 1].Quality <= 0) return plan;
+        if (r.HqCap > 0 && !waiting && now[0] != Move.Blessing && s.Condition == Condition.Normal) return plan;
         Move[] wait = [Move.Observe, .. now];
         var direct = Solver.Replay(r, s, now);
         var delayed = Solver.Replay(r, s, wait);
@@ -22,14 +23,17 @@ static class Lookahead
         double immediate = Expected(now), later = Expected(wait);
         if (!double.IsFinite(immediate) || !double.IsFinite(later)) return plan;
         // Charge a small margin for time and CP. Recheck after the actual roll.
-        var pick = later > immediate + r.BaseQ * .05 ? delayed : direct;
-        if (SimulationBatch.Active != null) return pick;
+        var pick = later > immediate + (r.HqCap > 0 ? .25 : r.BaseQ * .05) ? delayed : direct;
+        if (r.HqCap > 0) return pick;
+        if (SolverCache.Current != null) return pick;
         return pick with { Alternative = $"Estimated quality    Act {immediate:F0}    Observe {later:F0}" };
+
+        double Reward(int q) => r.HqCap > 0 ? HqChance.Percent(q, r.HqCap) : Math.Min(q, r.Target);
 
         double Expected(Move[] path)
         {
             if (!Solver.Advance(r, s, Solver.Skills[(int)path[0] - 1], out var first)) return double.NaN;
-            if (first.P >= r.Goal) return Math.Min(r.Target, first.Q);
+            if (first.P >= r.Goal) return Reward(first.Q);
             double result = 0;
             var tail = path[1..];
             foreach (var c in ConditionBook.All)
@@ -50,7 +54,7 @@ static class Lookahead
                         if (alt != null) q = Math.Max(q, alt.End.Q);
                     }
                 }
-                result += probability * Math.Min(q, r.Target);
+                result += probability * Reward(q);
             }
             return result;
         }

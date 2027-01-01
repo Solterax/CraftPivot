@@ -84,6 +84,21 @@ static class ContextChecks
         check(MissionActions.From(1, 99, 2, 46843, 3) == new MissionActions(0, 3), "Steady only");
         check(MissionActions.From(1, 46843, 0, 41269, 0) == default, "empty charges");
         check(MissionActions.From(1, 46843, 1, 41269, 2) == new MissionActions(2, 1), "swapped slots");
+        var pace = new MissionPace();
+        pace.Observe(0, 0);
+        pace.Observe(0, 10);
+        pace.Observe(1, 400);
+        check(pace.ForTier(4, 400, 980, 1080) == 2, "estimate attempts to gold from confirmed crafts");
+        check(pace.ForTier(4, 400, 980, 3000) == 2, "protect attainable silver when gold is unlikely");
+        check(pace.ForTier(4, 400, 0, 0) == 4, "unknown objectives preserve the batch");
+        pace.Observe(2, 0);
+        check(pace.ForTier(4, 0, 500, 700) == 4, "score reset clears stale estimate");
+        check(MissionActions.Budget(60, 2, 25, 30, false) == 26 &&
+            MissionActions.Budget(60, 1, 25, 30, false) == 60, "reserve time only for future crafts");
+        var split = new MissionActions(3, 3) { MainRecipe = 42 };
+        check(split.Usable(41, 5, 5, 2) == (2, 0), "no Steady on precrafts even with multiple charges");
+        check(split.Usable(42, 5, 5, 2) == (2, 2) &&
+            (split with { Steady = 2 }).Usable(42, 5, 5, 2, 0, 1) == (2, 1), "duty charges split once");
         var mission = new MissionActions(2, 1) { MainRecipe = 37671 };
         check(mission.Usable(37670, 5, 5) == (1, 0) && mission.Usable(37671, 5, 5) == (2, 1),
             "save the last charge of each action on precrafts and release both on the main recipe");

@@ -20,6 +20,8 @@ public sealed unsafe partial class Plugin
         internal readonly GearAction Action = action;
         internal readonly uint Zone = zone, Job = job;
         internal Phase Phase;
+        internal Phase? LoggedPhase;
+        internal (bool Self, AgentRepair.ItemFilter Filter)? LastRepair;
         internal long Deadline = now + 15000, Next = now + 600;
         internal Task? Route;
         internal ulong Mender;
@@ -50,8 +52,11 @@ public sealed unsafe partial class Plugin
     private bool GearFailure(string reason)
     {
         if (maintenance is { } m)
+        {
+            diagnostics.BatchEvent(Environment.TickCount64, $"Maintenance stopped | Phase={m.Phase} Action={m.Action} Slot={m.Extraction.Slot} Item={m.Extraction.Item} Attempts={m.Extraction.Attempts} Extracted={m.Extraction.Completed}");
             log.Warning($"Gear maintenance stopped. {reason} Phase={m.Phase} Action={m.Action} " +
                 $"Slot={m.Extraction.Slot} Item={m.Extraction.Item} Attempts={m.Extraction.Attempts} Extracted={m.Extraction.Completed}");
+        }
         var message = $"Crafting stopped. {reason}";
         auto.Stop(message);
         CancelPreparation(message);
@@ -99,6 +104,7 @@ public sealed unsafe partial class Plugin
         }
         var action = p.Gear.Check(lowest, bonded);
         if (action == GearAction.Ready) return true;
+        diagnostics.BatchStatus(now, $"Gear {action} | Lowest {lowest / 300f:0.##}% {name} | Threshold {p.Gear.Minimum}% | Fully bonded item {bonded}");
         if (action == GearAction.Stop) return GearFailure($"{name} is broken. Enable repairs or repair it manually.");
         if (action == GearAction.Extract && inv->GetEmptySlotsInBag() == 0)
             return GearFailure("Free an inventory slot for materia.");
@@ -149,7 +155,7 @@ public sealed unsafe partial class Plugin
             AtkValue* select = stackalloc AtkValue[2];
             select[0] = new() { Type = AtkValueType.Int, Int = 2 };
             select[1] = new() { Type = AtkValueType.UInt, UInt = (uint)i };
-            log.Debug($"Extracting materia. Slot={pass.Slot} Item={pass.Item} Row={i} Attempt={pass.Attempts}");
+            diagnostics.BatchEvent(now, $"Extracting materia. Slot={pass.Slot} Item={pass.Item} Row={i} Attempt={pass.Attempts}");
             m.Wait(Phase.ConfirmExtract, now, "Could not confirm extraction from equipped gear.");
             window->FireCallback(2, select);
             return;
@@ -159,6 +165,11 @@ public sealed unsafe partial class Plugin
     private void TickMaintenance(Preparation p, long now)
     {
         var m = maintenance!;
+        if (m.LoggedPhase != m.Phase)
+        {
+            m.LoggedPhase = m.Phase;
+            diagnostics.BatchEvent(now, $"Maintenance {m.Action} | Phase {m.Phase}");
+        }
         var player = objects.LocalPlayer;
         if (context.Live || player == null || player.GameObjectId != p.Character || player.ClassJob.RowId != m.Job || clientState.TerritoryType != m.Zone ||
             conditions[ConditionFlag.BetweenAreas] || conditions[ConditionFlag.InCombat] || conditions[ConditionFlag.Unconscious] ||
@@ -174,6 +185,15 @@ public sealed unsafe partial class Plugin
         var repair = AgentRepair.Instance();
         var materia = AgentMaterialize.Instance();
         var yes = VisibleWindow("SelectYesno");
+        if (m.Phase is Phase.Repair or Phase.ConfirmRepair && window != null && repair != null && !repair->IsAddonRefreshPending)
+        {
+            var observed = (repair->UseSelfRepair, repair->Filter);
+            if (m.LastRepair != observed)
+            {
+                m.LastRepair = observed;
+                diagnostics.BatchEvent(now, CraftTrace.RepairCheck(npc, repair->UseSelfRepair, repair->Filter.ToString()));
+            }
+        }
         if (yes != null && m.Phase == Phase.Verify) return;
         if (yes != null && m.Phase != Phase.ConfirmRepair)
         { GearFailure("Unexpected confirmation dialog during gear maintenance."); return; }
@@ -285,6 +305,7 @@ public sealed unsafe partial class Plugin
                             p.Gear.Check(item->Condition, false) != GearAction.Ready) return;
                     }
                 }
+                diagnostics.BatchEvent(now, extract ? $"Materia extraction confirmed | Total {pass.Completed}" : $"{m.Action} confirmed | Equipped gear meets threshold.");
                 activity.Maintained((int)p.Recipe.Id, extract);
                 if (extract && window != null && window->Id == m.Window)
                 {

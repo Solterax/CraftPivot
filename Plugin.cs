@@ -25,6 +25,9 @@ public class Config : IPluginConfiguration
     public bool NeverShowRaphaelResult;
     public bool PreferRaphael = true;
     public bool ProgressOnly;
+    public int RewardMode;
+    public int RewardTier = 1;
+    public bool UseNeuralAssist;
     public bool ExperimentalExpertSearch;
     public int TimingMode;
     public int IntervalMs = 2500;
@@ -81,6 +84,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
     private int recipeId, lastStep, seconds;
     private readonly Budget miracles = new(), steady = new();
     private readonly Dictionary<uint, uint[]> ids = new();
+    private Restoration? currentRewards;
     private (RecipeStats R, State S)? snapshot;
     private CancellationTokenSource? cancel;
     private Task<Plan?>? pending;
@@ -148,7 +152,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         bool current = args.Trim().Equals("log current", StringComparison.OrdinalIgnoreCase);
         if (!current && !args.Trim().Equals("log", StringComparison.OrdinalIgnoreCase)) return false;
         if (diagnostics.Report(current) is not { } report)
-            chat.Print("[Craft Pivot] No craft observed this session. Previous reports are in the CraftLogs folder.");
+            chat.Print("[Craft Pivot] No batch or craft observed this session. Previous reports are in the CraftLogs folder.");
         else
         {
             ImGui.SetClipboardText(report);
@@ -187,6 +191,7 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         pending = null;
         StopForecast();
         snapshot = null;
+        auto.ResetAvailability();
     }
 
     private uint[] Actions(uint job)
@@ -298,7 +303,8 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         }
         int target = QualityPolicy.Target(recipe, CosmicRecipe(id), quality, config.Target, OptionsFor(id)?.ProgressOnly ?? config.ProgressOnly);
         var inv = InventoryManager.Instance();
-        var r = Stats(recipe, table, level, job, ps, inv, (int)player.MaxCp, goal, target, durability);
+        var r = Stats(recipe, table, level, job, ps, inv, (int)player.MaxCp, goal, target, durability) with
+        { HqCap = QualityPolicy.HqCap(recipe, CosmicRecipe(id), quality) };
         if (r.BaseP <= 0 || r.BaseQ <= 0) return null;
         var s = new State(step, v[5].Int, v[9].Int, v[7].Int, (int)player.CurrentCp, (Condition)v[12].Int);
         seconds = 0;
@@ -331,12 +337,14 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
         // Record raw changes first. A reserved charge has not been consumed.
         (s.Miracles, s.Charges) = mission.Usable(id,
             miracles.Available(observedMission?.Miracle, MiracleCap(id)),
-            steady.Available(observedMission?.Steady, SteadyCap(id)));
+            steady.Available(observedMission?.Steady, SteadyCap(id)), MissionAttempts(id), miracles.Used, steady.Used);
         s.DutyUsed = miracles.Used > 0 || steady.Used > 0;
         s.Special = Availability(job, level, inv, am, s);
         live ??= book.Find((int)id, recipe.ItemResult.Value.Name.ToString(), table.ConditionsFlag, recipe.IsExpert, level >= 63);
         activity.Observe((int)id, step, isTrial, auto.Continuous, Environment.TickCount64, s.Special.Stock, miracles.Used, steady.Used);
-        diagnostics.Observe(Environment.TickCount64, s, wasteEffect, target);
+        currentRewards = LiveRewards(id, r, quality, recipe.IsExpert, requiredQuality);
+        if (currentRewards is { FixedTarget: > 0 } selected) r = r with { Target = selected.FixedTarget };
+        diagnostics.Observe(Environment.TickCount64, s, wasteEffect, r.Target);
         TrackComparison(id, r with { Target = quality }, s, requiredQuality);
         return (r, s);
     }
@@ -400,6 +408,10 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                     uint activeRecipe = (uint)recipeId;
                     int flags = live!.Flags;
                     bool expert = live.Expert;
+                    var rewards = currentRewards;
+                    var miracleMs = seconds * 1000;
+                    var normal = rewards == null && !expert && required <= 0 && input.R.HqCap <= 0 ? null : book.CachedRead(live!, 0, (int)Condition.Normal, false, config.Learn).Used;
+                    int actionsLeft = MissionBudget(activeRecipe, input.R, input.S);
                     if (expert && lastExpertStep?.Step != input.S.Step)
                     {
                         observeRun = Expert.CountWaits(lastExpertStep, input.S, observeRun);
@@ -413,8 +425,9 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                         ? ConditionBook.All.Select(c => c == input.S.Condition ? rerollOdds : book.CachedRead(live!, 3, (int)c, false, config.Learn).Used).ToArray()
                         : null;
                     // Live action availability takes priority over an inferred inventory change.
-                    var expertState = input.S with { Special = input.S.Special with { Observations = Math.Max(1, 3 - observationsUsed) } };
-                    int tuning = config.ExperimentalExpertSearch ? 0 : ExpertRisk.Classic;
+                    var expertState = input.S with { Special = input.S.Special with { Observations = Math.Max(0, 3 - observationsUsed) } };
+                    var planner = config.UseNeuralAssist ? NeuralAssist.Solver : CraftSolver.Default;
+                    bool expanded = config.ExperimentalExpertSearch;
                     var measure = measurement = new Measurement();
                     StopForecast();
                     pending = Task.Run(() =>
@@ -424,26 +437,18 @@ public sealed unsafe partial class Plugin : IDalamudPlugin
                         bool progressOnly = input.R.Target == 0;
                         measure.Stage = progressOnly ? "Planning progress" : "Checking Raphael rotation";
                         var result = progressOnly ? Solver.ProgressRoute(input.R, input.S, 0, token)
-                            : ReliableRotation.Choose(rotation, activeRecipe, input.R, input.S, flags, expert, token);
-                        if (!progressOnly && result == null && expert)
+                            : rewards?.Choose(input.R, input.S, activeRecipe, rotation, tail, normal!, token)
+                              ?? ReliableRotation.Choose(rotation, activeRecipe, input.R, input.S, flags, expert, token);
+                        if (!progressOnly && result == null)
                         {
-                            measure.Stage = "Planning expert craft";
-                            result = Expert.PlanStep(input.R, expertState, required, odds, rerollOdds, tail, waits, token, resin, transitions, rerolls, tuning);
+                            measure.Stage = expert ? "Planning expert craft" : "Solving rotation";
+                            result = planner.Recommend(input.R, expertState, required, odds, rerollOdds,
+                                tail, waits, token, resin, transitions, rerolls, expanded, actionsLeft,
+                                flags, expert, finishStalls, normal, miracleMs, out _);
                         }
-                        else if (!progressOnly && result == null)
-                        {
-                            measure.Stage = "Solving rotation";
-                            var plan = (resin ? Resin.Project(input.R, input.S, token, odds) : null) ?? Solver.Solve(input.R, input.S, token, tail);
-                            measure.Stage = "Checking conditions";
-                            plan = Lookahead.Choose(input.R, input.S, plan, odds, required);
-                            measure.Stage = "Checking Inner Quiet";
-                            plan = Solver.PreserveStacks(input.R, input.S, plan, token);
-                            measure.Stage = "Checking specialist options";
-                            result = Specialist.Improve(input.R, input.S, plan, rerollOdds, required);
-                            measure.Stage = "Finding a safe finish";
-                            result = Completion.Ensure(input.R, input.S, result, required, token);
-                        }
-                        if (!progressOnly) result = Completion.OnStall(input.R, input.S, result, finishStalls, token);
+                        if (!progressOnly && !expert && result?.Evaluated != true)
+                            result = Completion.BeforeDeadline(input.R, input.S, result, required, actionsLeft, token);
+                        if (!progressOnly) result = Completion.OnStall(input.R, input.S, result, finishStalls, token, required);
                         measure.Us = (long)System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMicroseconds;
                         measure.Bytes = GC.GetAllocatedBytesForCurrentThread() - before;
                         return result;

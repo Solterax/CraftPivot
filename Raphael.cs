@@ -7,6 +7,10 @@ static class Timing
 {
     internal static readonly string[] Modes = ["Fastest", "Custom interval", "Macro timing"];
     internal static int Seconds(Move move) => move == Move.None ? 3 : Solver.Skills[(int)move - 1].Seconds;
+    internal static int ActionsLeft(long seconds, int mode, int ms) =>
+        seconds > 86400 ? int.MaxValue : (int)(Math.Max(0, seconds - 2) * 1000 /
+            Math.Max(2500, Delay(Move.Basic, mode, ms)));
+
     internal static int Delay(Move move, int mode, int ms) => mode switch
     {
         1 => Math.Clamp(ms, 0, 10000),
@@ -15,15 +19,12 @@ static class Timing
     };
 }
 
-record MacroInput(uint Id, string Name, RecipeStats Stats, uint Table, int RecipeLevel, bool Expert,
-    int Craftsmanship, int Control, int Initial);
-
 record MacroResult(State End, int Observed, int Missing, string? Error)
 {
     internal int? Steps => Error == null ? Observed + Missing : null;
 }
 
-record Raphael(MacroInput Input, Move[] Moves)
+record Raphael(MacroInput Input, Move[] Moves) : Rotation(Input, Moves)
 {
     internal bool Cached { get; init; }
 

@@ -152,7 +152,8 @@ public sealed unsafe partial class Plugin
         int durability = recipe.RecipeLevelTable.Value.Durability * recipe.DurabilityFactor / 100;
         if (goal <= 0 || durability <= 0 || table.ProgressDivider == 0 || table.QualityDivider == 0)
             throw new InvalidOperationException("Recipe stats unavailable.");
-        var r = RecipeValues(stats, recipe, table, goal, quality, durability);
+        var r = RecipeValues(stats, recipe, table, goal, quality, durability) with
+        { HqCap = QualityPolicy.HqCap(recipe, CosmicRecipe(id), quality) };
         int initial = tracking?.Start.Q ?? Math.Clamp(editRecipe == id ? startingQuality : 0, 0, quality);
         string name = recipe.ItemResult.Value.Name.ToString();
         flags = table.ConditionsFlag;
@@ -193,7 +194,7 @@ public sealed unsafe partial class Plugin
         if (done.Exception is { } error) { generationError = error.GetBaseException().Message; return; }
         macro = done.Result;
         // A new macro can supersede an in-flight live search, but never a sent action.
-        if (config.PreferRaphael && recipeId == macro.Input.Id && snapshot is { R.Target: > 0 } && !auto.Waiting)
+        if (config.PreferRaphael && recipeId == macro.Input.Id && snapshot is { R.Target: > 0 } && !auto.Waiting && auto.Excluded == 0)
         {
             cancel?.Cancel();
             cancel?.Dispose();

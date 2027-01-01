@@ -4,6 +4,14 @@ Craft Pivot recommends the next crafting action in Final Fantasy XIV. It recalcu
 
 [Commands](#commands) · [Simulation](#simulate-a-recipe) · [Cosmic missions](#cosmic-missions) · [Expert recipes](#expert-recipes) · [Raphael](#raphael) · [IPC reference](IPC.md) · [Benchmarks](BENCHMARKS.md)
 
+## Components in v0.20.63
+
+- **Craft Pivot UI** is the root Dalamud project. It owns live reads, automation, repairs, extraction, consumables, batches, IPC, simulation, statistics and Raphael CLI access. The plugin identifier remains CraftPivot.
+- **[Craft Pivot Solver](Solver/README.md)** is a standalone .NET library. Use this package alone for deterministic rules and condition-aware search. This is the default in the UI.
+- **[Craft Pivot Neural Assist](NeuralAssist/README.md)** adds optional local model evaluation to Solver. Settings > Neural Assist switches live advice, simulation and forecasts together. Expanded expert search is a separate setting.
+
+Build either library directly with dotnet pack on its project. Building the root project includes both libraries in the UI distribution. The release includes the plugin ZIP and separate library downloads for developers.
+
 ## Quick start
 
 1. Add [Solterax's repository](https://raw.githubusercontent.com/Solterax/DalamudPlugins/main/pluginmaster.json) to Dalamud and install **Craft Pivot**.
@@ -18,8 +26,8 @@ Craft Pivot recommends the next crafting action in Final Fantasy XIV. It recalcu
 | Command | What it does |
 | --- | --- |
 | `/craftpivot` | Toggle settings or reopen the panel. |
-| `/craftpivot log` | Copy this session’s most recent issue, or the latest craft if no issue occurred. |
-| `/craftpivot log current` | Copy the active or most recent craft, even when an older issue exists. |
+| `/craftpivot log` | Copy this session’s most recent issue, or the latest batch or craft if no issue occurred. |
+| `/craftpivot log current` | Copy the active or most recent batch or craft, even when an older issue exists. |
 | `/craftpivot stop` | Stop Auto, preparation and future repeats. |
 | `/craftpivot simulate 5000` | Simulate the selected recipe 5,000 times. |
 | `/craftpivot simulate` | Show the simulator below Details for a selected recipe. |
@@ -30,6 +38,8 @@ Craft Pivot recommends the next crafting action in Final Fantasy XIV. It recalcu
 
 ## Troubleshooting a stopped craft
 
+For a failed start or interrupted batch, run `/craftpivot log` even if synthesis never opened. The report retains the latest 96 batch events, including job changes, food and medicine, materia extraction, repairs and batch outcomes. A repair mismatch shows the expected and observed service and gear filter. Batch times start at the request. Synthesis times restart with each craft.
+
 After a timeout, wait for the crafting window to settle, run `/craftpivot log`, and paste the text into a file to share. Check the recipe and UTC time in the first line. The timeout records the last step Craft Pivot saw at that moment. Later lines may show a different step. A true return from UseAction means the game accepted the request. Confirmation is recorded separately.
 
 Logs include the last 192 events, with elapsed milliseconds, recipe and job, crafting state, solver choices, action requests, game responses, polling gaps and confirmations. The latest issue also retains up to 12 subsequent events and the final outcome if observed. Craft Pivot records its own requests and observed game states. It cannot attribute a later step to a particular manual input or another plugin.
@@ -38,7 +48,7 @@ Craft Pivot also writes batch and craft starts, action requests, outcomes, delay
 
 Enable **Verbose crafting logs** in Settings for solver decisions, state changes, buffs, polling and confirmations. Dalamud may filter Debug entries. The dedicated file includes them whenever verbose logging is enabled. The clipboard reports work at either setting.
 
-Reports stay local. The plugin overwrites `CraftLogs/last-craft.txt` and `CraftLogs/last-issue.txt` in its Dalamud configuration directory. These files remain after unloading. Clipboard commands use the current session. No character names, chat history or account identifiers are collected.
+Reports stay local. The plugin overwrites `CraftLogs/last-batch.txt`, `CraftLogs/last-craft.txt` and `CraftLogs/last-issue.txt` in its Dalamud configuration directory. These files remain after unloading. Clipboard commands use the current session. No character names, chat history or account identifiers are collected.
 
 ## Start a craft or batch
 
@@ -144,7 +154,7 @@ Each activation spends one delineation. With the appropriate soul crystal, inven
 
 ## Preparing for game updates
 
-The crafting log, simulations and live planner use the recipe table's own level ceiling for variable recipes. The action registry in Solver.cs keeps reference IDs, levels, potency upgrades, costs and timing together. New actions and effects still require implementation and verification.
+The crafting log, simulations and live planner use the recipe table's own level ceiling for variable recipes. The action registry in Solver/Solver.cs keeps reference IDs, levels, potency upgrades, costs and timing together. New actions and effects still require implementation and verification.
 
 In **Statistics > Conditions**, a new combination of known conditions starts with equal weights for allowed random outcomes. The confidence label describes sample size. It includes up to 100 related rolls, with thresholds at 100 and 500. Unknown condition bits block automatic starts, planning and simulations until the plugin supports their effects.
 

@@ -90,12 +90,19 @@ static class ExpertBenchmark
             Rates = Enumerable.Range(0, 5).Select(mode => ConditionBook.All.Select(c =>
                 baseBook.Read(aqueduct, mode, (int)c, learn: false).Used).ToArray()).ToArray()
         };
+        Console.WriteLine($"Former stalled seed {Simulation.Attempt(stalledInput, 81255701)}");
+        // Force an unreachable quality floor with only enough durability to finish.
+        stalledInput = stalledInput with
+        {
+            Recipe = Macro.Input with { Stats = Stats with { MaxCp = 0, Goal = 100, Durability = 5 } },
+            SpecialistEnabled = false, Stock = 0
+        };
         var stopped = Simulation.Attempt(stalledInput, 81255701);
         var ended = Simulation.Attempt(stalledInput with { EndCraftIfStalled = true }, 81255701);
         var counted = new TrialTotals().Add(ended, stalledInput);
         if (stopped.Outcome != TrialOutcome.Stalled || ended.Outcome != TrialOutcome.BelowMinimum ||
             ended.Steps != stopped.Steps + 1 || counted.Success != 0 || counted.BelowMinimum != 1)
-            throw new Exception("Stalled Aqueduct trial must finish as a failure only when enabled");
+            throw new Exception($"Stalled Aqueduct trial must finish as a failure only when enabled. {stopped} / {ended}");
         var cosmic = easy with
         {
             Recipe = easy.Recipe with { Id = 37987, Stats = new(100, 315, 305, 7200, 24100, 80, 776, true, true) },

@@ -378,11 +378,7 @@ public sealed partial class Plugin
     private void DrawSettings()
     {
         Divider();
-        void ControlWidth(string label, float units)
-        {
-            float room = Width - ImGui.CalcTextSize(label).X - ImGui.GetStyle().ItemInnerSpacing.X;
-            ImGui.SetNextItemWidth(Math.Clamp(room, Unit * 4, Unit * units));
-        }
+
         ImGui.AlignTextToFramePadding();
         ImGui.TextColored(Gold, "Settings");
         ImGui.SameLine();
@@ -431,6 +427,9 @@ public sealed partial class Plugin
         ImGui.EndDisabled();
         Divider();
         edit |= ImGui.Checkbox("Learn from observed conditions", ref config.Learn);
+        edit |= ImGui.Checkbox("Neural Assist", ref config.UseNeuralAssist);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Uses a local neural model on supported difficult crafts.\nApplies to live advice, forecasts and simulations.\nLeave off to use Craft Pivot Solver alone.");
         edit |= ImGui.Checkbox("Expanded expert search", ref config.ExperimentalExpertSearch);
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("Experimental. The five strategies focus on progress, Inner Quiet,\n" +
@@ -451,6 +450,7 @@ public sealed partial class Plugin
         ControlWidth("Quality target", 11);
         edit |= ImGui.SliderInt("Quality target", ref config.Target, 0, 100, "%d%%", ImGuiSliderFlags.AlwaysClamp);
         ImGui.EndDisabled();
+        DrawRewardMode(ref edit);
         if (ImGui.Checkbox("Generate Raphael on recipe change", ref config.AutoRaphael))
         {
             requested = 0;
@@ -483,7 +483,39 @@ public sealed partial class Plugin
         }
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("Add solver choices, buffs, polling and confirmations to CraftLogs/CraftPivot.log and Dalamud debug logs.\nNormal logging stays on. Keeps five 5 MiB files.");
-        if (edit) { auto.Stop(); Stop(); pi.SavePluginConfig(config); }
+        if (edit) { previous = null; ResetForecastDisplay(); auto.Stop(); Stop(); pi.SavePluginConfig(config); }
+    }
+
+    private static readonly string[] RewardOptions =
+        ["Automatic", "EXP per hour", "Scrips per hour", "Maximum per craft", "Cosmic mission", "Minimum tier"];
+
+    private void ControlWidth(string label, float units)
+    {
+        float room = Width - ImGui.CalcTextSize(label).X - ImGui.GetStyle().ItemInnerSpacing.X;
+        ImGui.SetNextItemWidth(Math.Clamp(room, Unit * 4, Unit * units));
+    }
+
+    private void DrawRewardMode(ref bool edit)
+    {
+        config.RewardMode = Math.Clamp(config.RewardMode, 0, RewardOptions.Length - 1);
+        bool disabled = config.ProgressOnly || config.Target != 100;
+        ImGui.BeginDisabled(disabled);
+        ControlWidth("Collectables", 12);
+        if (ImGui.BeginCombo("Collectables", RewardOptions[config.RewardMode]))
+        {
+            for (int i = 0; i < RewardOptions.Length; i++)
+                if (ImGui.Selectable(RewardOptions[i], i == config.RewardMode)) { config.RewardMode = i; edit = true; }
+            ImGui.EndCombo();
+        }
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip("Requires a 100% quality target. Automatic favours Firmament EXP, shop rewards, top custom deliveries and Cosmic gold.\nHourly goals use action waits. Expert crafts aim for the highest tier. Unknown rewards keep the full quality target.");
+        if (config.RewardMode == (int)RewardGoal.Minimum)
+        {
+            ControlWidth("Reward tier", 12);
+            edit |= ImGui.SliderInt("Reward tier", ref config.RewardTier, 1, 3, "%d", ImGuiSliderFlags.AlwaysClamp);
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Aim for this tier and then finish. Two-tier deliveries use their top reward for 2 or 3.");
+        }
+        ImGui.EndDisabled();
     }
 
     private void DutyControls()
@@ -598,12 +630,13 @@ public sealed partial class Plugin
         var input = new SimulationInput(recipe, r.Target, requiredQuality, row.Flags, rates,
             r.Target > 0 && config.PreferRaphael ? macro : null, config.ExperimentalExpertSearch, config.Delineations,
             s.Special.Stock, s.Miracles, s.Charges, config.TimingMode, config.IntervalMs,
-            FinishForecast.Samples, Random.Shared.Next(int.MaxValue - FinishForecast.Samples), config.EndCraftIfStalled);
-        s.Special = s.Special with { Observations = Math.Max(1, 3 - observationsUsed) };
+            FinishForecast.Samples, Random.Shared.Next(int.MaxValue - FinishForecast.Samples), config.EndCraftIfStalled,
+            currentRewards, config.UseNeuralAssist);
+        s.Special = s.Special with { Observations = Math.Max(0, 3 - observationsUsed) };
         bool resin = recipeId == 37987 && MiracleCap((uint)recipeId) == 1 &&
             (s.Miracles == 1 || miracles.Used == 1 || s.MiracleActive);
         var start = new Continuation(s, SimulationBatch.Decision.From(plan), observeRun, seconds * 1000,
-            resin, config.Delineations && quickAvailable);
+            resin, config.Delineations && quickAvailable, MissionBudget((uint)recipeId, r, s));
         return new LiveProjection(input, start, token);
     }
 
@@ -674,12 +707,14 @@ public sealed partial class Plugin
             ImGui.TextColored(Bad, $"Progress only   ·   {requiredQuality:N0} quality required");
         if (plan != null)
         {
-            if (plan.FromRaphael) ImGui.TextColored(Good, "Raphael   ·   Target guaranteed in simulation");
+            if (plan.FromRaphael) ImGui.TextColored(Good, "Raphael   ·   Selected for this step");
             var next = plan.Moves[0];
             if (Specialist.CostsItem(next)) ImGui.TextColored(Colours[Tone.Streak], "Consumes 1 Crafter's Delineation");
             if (plan.Moves.Length > 1 && plan.Moves[^1] == Move.Miracle) ImGui.TextDisabled("Preview ends at Material Miracle.");
             else if (plan.ProgressReserve) ImGui.TextDisabled("Progress reserved.");
-            if (!plan.ProgressReserve && plan.End.P >= r.Goal && plan.End.Q < r.Target)
+            if (currentRewards is { } payouts && plan.End.P >= r.Goal && plan.End.Q >= payouts.Low)
+                Pair("Planned collectability", $"{Math.Min(plan.End.Q, maximumQuality) / 10:N0}", Muted, Good);
+            else if (!plan.ProgressReserve && plan.End.P >= r.Goal && plan.End.Q < r.Target)
             {
                 if (plan.End.Q < requiredQuality) ImGui.TextColored(Bad, "Below the recipe minimum.");
                 else if (plan.Moves.Length == 1) ImGui.TextColored(Colours[Tone.Streak], "Finishing below the quality target.");

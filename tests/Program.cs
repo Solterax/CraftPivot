@@ -2,6 +2,18 @@ using CraftPivot;
 using static CraftPivot.Move;
 using static CraftPivot.Condition;
 
+if (args is ["model"])
+{
+    ExpertEvaluationChecks.Run((ok, name) => { if (!ok) throw new Exception(name); });
+    Console.WriteLine("Expert evaluation checks passed.");
+    return;
+}
+if (args is ["trace"])
+{
+    CraftTraceChecks.Run((ok, name) => { if (!ok) throw new Exception(name); });
+    Console.WriteLine("Craft trace and journal checks passed.");
+    return;
+}
 if (args is ["odds", var historyPath]) { ConditionCacheChecks.Profile(historyPath); return; }
 if (args is ["simulation"]) { ExpertBenchmark.SimulationChecks(5000); return; }
 if (args is ["tune"]) { ExpertBenchmark.Tune(); return; }
@@ -141,6 +153,7 @@ ExpansionChecks.Run(Check);
 ActivityChecks.Run(Check);
 ContextChecks.Run(Check);
 CraftTraceChecks.Run(Check);
+ExpertEvaluationChecks.Run(Check);
 SnapshotChecks.Run(Check);
 SimulationEngineChecks.Run(Check);
 ForecastChecks.Run(Check);

@@ -205,12 +205,13 @@ public sealed unsafe partial class Plugin
         if (!click.PreventOriginalRequested) click.PreventOriginal();
         prepRecipe = recipe.Id;
         prepError = null;
+        diagnostics.StartBatch(Environment.TickCount64, recipe.Id, recipe.Name, $"Trial job change to {target}");
         nextCollapsed = false;
         string name = data.GetExcelSheet<ClassJob>().GetRow(target).Name.ToString();
         int gearset = FindGearset(target);
         if (gearset < 0)
         {
-            prepError = $"Save a {name} gearset with its main tool available before starting.";
+            RejectPreparation($"Save a {name} gearset with its main tool available before starting.");
             return true;
         }
         preparation = new(recipe, player.GameObjectId, null, null, false, Environment.TickCount64, 1)
@@ -238,7 +239,10 @@ public sealed unsafe partial class Plugin
         // A fast confirm can arrive before the next preparation poll sees the dialog.
         if (i == 2 && preparation is { PreviewOnly: true, RequestedTrialDialog: true } preview &&
             preview.Recipe.Id == saved.Recipe && objects.LocalPlayer?.ClassJob.RowId == preview.TrialPreviewJob)
+        {
+            diagnostics.EndBatch(Environment.TickCount64, "Trial dialog ready.", false);
             preparation = null;
+        }
         if (!config.ReplaceSynthesize || context.Dismissed || preparation != null || auto.Running || context.Live || transitioning || !button->IsEnabled ||
             addon->NumBlockingAddons > 0 || context.Selection is not { } recipe || recipe.Id != saved.Recipe ||
             recipe.Cosmic != cosmic || ReadSelection() != recipe) return;

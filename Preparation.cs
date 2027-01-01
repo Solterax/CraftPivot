@@ -263,6 +263,7 @@ internal sealed class Preparation(Preview recipe, ulong character, Supply? food,
     internal bool Live { get; private set; }
     internal bool Returning { get; private set; }
     internal ushort MissionId { get; init; }
+    internal readonly MissionPace Pace = new();
     internal bool TiedToMission => Recipe.Cosmic && Total > 1 && !PreviewOnly;
     internal bool MissionLost(ushort current) => TiedToMission && (current == 0 || current != MissionId);
 

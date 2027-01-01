@@ -41,7 +41,7 @@ public sealed unsafe partial class Plugin
             return id != 0 && am->GetActionStatus(ActionType.CraftAction, id) == 0;
         }
         return new(stock, Ready(Move.CarefulObservation), Solver.Unlocked(Move.HeartAndSoul, level) && !s.Heart && Ready(Move.HeartAndSoul),
-            Solver.Unlocked(Move.QuickInnovation, level) && s.Inn == 0 && Ready(Move.QuickInnovation));
+            Solver.Unlocked(Move.QuickInnovation, level) && s.Inn == 0 && Ready(Move.QuickInnovation), Enabled: config.Delineations);
     }
 
     private void Statistics()

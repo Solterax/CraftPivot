@@ -48,6 +48,43 @@ static class CraftTraceChecks
             check(trace.Report(false)!.EndsWith("Failed"), "in-memory copy on write error");
         }
         check(errors.Count == 2, "file errors reported");
+        string batchPath = Path.Combine(path, "batch");
+        using (var trace = new CraftTrace(batchPath, "test", errors.Add))
+        {
+            trace.StartBatch(1, 123, "Recipe", "Count 2");
+            for (int i = 0; i < 500; i++) trace.BatchStatus(i + 1, "Checking gear");
+            trace.BatchEvent(501, CraftTrace.RepairCheck(true, true, "Inventory"));
+            trace.EndBatch(502, "Repair mismatch", true);
+            issue = trace.Report(false)!;
+            check(issue.Contains("expected service=Mender filter=Equipped") &&
+                issue.Contains("observed service=SelfRepair filter=Inventory") &&
+                issue.Split("Checking gear").Length == 2 && issue.EndsWith("Repair mismatch"), "before synthesis repair mismatch");
+            trace.StartBatch(600, 124, "Next", "Count 2");
+            trace.BatchEvent(610, "Food confirmed");
+            trace.Begin(620, 124, "Next", 8, 100, 1, 1, 0, false, 0, 0);
+            trace.End(630, "Success");
+            trace.BatchEvent(640, "Confirmed craft 1/2");
+            check(trace.Report(true)!.Contains("Food confirmed") && trace.Report(false) == issue, "batch persists across synthesis");
+            for (int i = 0; i < 200; i++) trace.BatchEvent(650 + i, "event");
+            trace.EndBatch(900, "Recipe disappeared", true);
+            issue = trace.Report(false)!;
+            check(issue.Contains("Recipe disappeared") && issue.Split("ms  event").Length == 96, "bounded batch interruption");
+            trace.Begin(901, 125, "Manual", 8, 100, 1, 1, 0, false, 0, 0);
+            check(!trace.Report(true)!.Contains("Recipe disappeared"), "manual craft isolated");
+        }
+        check(File.ReadAllText(Path.Combine(batchPath, "last-issue.txt")) == issue &&
+            File.ReadAllText(Path.Combine(batchPath, "last-batch.txt")) == issue, "batch reports persisted");
+        using (var trace = new CraftTrace(batchPath, "test", errors.Add))
+        {
+            trace.StartBatch(1, 123, "Recipe", "Count 1");
+            trace.Begin(2, 123, "Recipe", 8, 100, 1, 1, 0, false, 0, 0);
+            trace.Record(3, "Original timeout", true);
+            for (int i = 0; i < 250; i++) trace.Record(4 + i, "continued");
+            trace.End(300, "Failed", true);
+            trace.EndBatch(301, "Batch stopped", true);
+            check(trace.Report(false)!.Contains("Original timeout") && trace.Report(false)!.EndsWith("Batch stopped"),
+                "batch stop preserves original action failure");
+        }
         string logs = Path.Combine(path, "logs");
         var events = new System.Collections.Concurrent.ConcurrentQueue<(CraftLevel Level, string Text)>();
         using (var journal = new CraftJournal(logs, (level, text) => events.Enqueue((level, text))))
@@ -88,6 +125,8 @@ static class CraftTraceChecks
         Directory.Delete(logs);
         File.Delete(Path.Combine(path, "last-issue.txt"));
         File.Delete(Path.Combine(path, "last-craft.txt"));
+        foreach (var file in Directory.GetFiles(batchPath)) File.Delete(file);
+        Directory.Delete(batchPath);
         Directory.Delete(path);
     }
 }

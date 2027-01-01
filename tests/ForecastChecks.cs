@@ -41,6 +41,9 @@ internal static class ForecastChecks
             }, default);
             return result;
         }
+        // Isolate the action roll. A future Good can otherwise fund a second attempt.
+        var regular = rates[0];
+        rates[0] = regular.Select(_ => new double[] { 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }).ToArray();
         // Exactly one touch fits before the last synthesis. A miss cannot reach minimum.
         foreach (var (move, condition, chance) in new[] {
             (Hasty, Normal, .60), (Hasty, Centered, .85), (Daring, Normal, .60) })
@@ -78,6 +81,7 @@ internal static class ForecastChecks
         forced[(int)Good] = 0;
         forced[(int)Normal] = 1;
         check(Run(reroll, CarefulObservation).Max == 0, "unavailable Good cannot roll");
+        rates[0] = regular;
         using var cancel = new CancellationTokenSource();
         int received = 0;
         try

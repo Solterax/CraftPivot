@@ -145,7 +145,7 @@ public sealed unsafe partial class Plugin
         var craft = context.Live && !transitioning && !resultRecorded ? snapshot : null;
         var plan = craft != null && pending is { IsCompletedSuccessfully: true } ? pending.Result : null;
         var move = plan?.Moves.FirstOrDefault() ?? Move.None;
-        var usable = mission.Usable(id, MiracleCap(id), SteadyCap(id));
+        var usable = mission.Usable(id, MiracleCap(id), SteadyCap(id), MissionAttempts(id));
         return JsonSerializer.Serialize(new
         {
             IsBusy = IpcBusy,
@@ -181,7 +181,10 @@ public sealed unsafe partial class Plugin
             RecipeId = simulated?.Recipe.Id, Requested = simulated?.Count, Running = running,
             Cancelled = task?.IsCanceled == true, Error = simulationError ?? task?.Exception?.GetBaseException().Message,
             t.Done, t.Success, t.Target, t.Max, t.Steps, Delineations = t.Items, t.Miracles, t.Steady,
-            t.Blocked, t.Limited, t.BelowMinimum
+            t.Blocked, t.Limited, t.BelowMinimum,
+            AverageQuality = t.Done > 0 ? (double?)t.Quality / t.Done : null,
+            QualityPerAttempt = t.Done > 0 ? (double?)t.Passed / t.Done : null,
+            ExpectedHqPercent = simulated?.Recipe.Stats.HqCap > 0 && t.Done > 0 ? (double?)t.Chance / t.Done : null
         });
     }
 }

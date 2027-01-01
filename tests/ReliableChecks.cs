@@ -5,6 +5,8 @@ static class ReliableChecks
 {
     internal static void Run(Action<bool, string> check)
     {
+        CheckRewards(check);
+        RewardModes(check);
         RecipeStats r = new(100, 100, 100, 120, 500, 70, 710, false, true);
         State first = new(1, 0, 0, 70, 710, CanFree: true);
         Raphael macro = new(new(3, "Test", r, 770, 100, false, 5900, 5500, 0), [Reflect, Innovation, Blessing, Basic]);
@@ -88,5 +90,53 @@ static class ReliableChecks
             Console.WriteLine($"{string.Join(' ', m.Moves)} guaranteed={plan != null}");
             if (prefer && plan == null) throw new Exception("No reliable CLI result");
         }
+    }
+
+    private static void CheckRewards(Action<bool, string> check)
+    {
+        Restoration table = new(900, 1300, 3000, 90527, 177985, 359521);
+        RecipeStats r = new(41, 39, 100, 138, 3500, 60, 316, false, false);
+        State s = new(2, 100, 1140, 60, 316);
+        double[] rolls = [.76, .2, .04, 0];
+        foreach (var (threshold, before, at) in new[] { (900, 0, 90527), (1300, 90527, 177985), (3000, 177985, 359521) })
+            check(table.Experience(threshold - 1) == before && table.Experience(threshold) == at, "exact reward boundary");
+        Move[] route = [Innovation, Touch, Basic];
+        var estimate = table.Estimate(r, s, route, rolls, default);
+        check(estimate.Safe && Math.Abs(estimate.Xp - (.76 * 90527 + .24 * 177985)) < .001, "weighted reward");
+        check(table.Estimate(r, s with { Q = 1200, Condition = Condition.Excellent }, route, rolls, default).Xp == 90527,
+            "Excellent forces Poor");
+        check(!table.Estimate(r, s with { Q = 740 }, route, rolls, default).Safe, "unsafe hand-in");
+        check(table.Choose(r, s with { Q = 3000 }, 1, null, null, rolls, default) is { Moves: [Basic] }, "stop at top tier");
+        check(table.Choose(r with { Target = 0 }, s, 1, null, null, rolls, default) == null, "respect progress only");
+        check(table.Choose(r with { HqCap = 3500 }, s, 1, null, null, rolls, default) == null, "exclude ordinary HQ");
+    }
+
+    private static void RewardModes(Action<bool, string> check)
+    {
+        RewardTable shop = new("Appraiser", 110, 150, 190, new(45, 49, 54), new(455, 500, 546), 50, 50);
+        Restoration? Pick(RewardGoal mode, int tier = 1) => shop.Select(50, 2000, false, mode, tier);
+        check(Pick(RewardGoal.Minimum)?.FixedTarget == 1100, "low hand-in");
+        check(Pick(RewardGoal.Minimum, 2)?.FixedTarget == 1500, "middle hand-in");
+        check(Pick(RewardGoal.Maximum)?.FixedTarget == 1900, "top hand-in");
+        check(Pick(RewardGoal.Scrips)?.Experience(1500) == 49, "use scrip tier");
+        check(Pick(RewardGoal.Experience)?.Experience(1500) == 500, "relative EXP weighting");
+        check(shop.Select(51, 2000, false, RewardGoal.Experience, 1)?.FixedTarget == 1900, "no out-of-range EXP");
+        check(shop.Select(50, 1800, false, RewardGoal.Minimum, 1) == null, "reject impossible data");
+        check((shop with { Mid = 0 }).Select(50, 2000, false, RewardGoal.Automatic, 1) == null, "reject missing tier");
+        check(shop.Select(50, 2000, true, RewardGoal.Scrips, 1)?.FixedTarget == 1900, "expert maintains top aim");
+        var quest = RewardTable.Quest("Studium", 110, 220, 100, 150, 437416, 150, 80);
+        check(quest.Select(80, 2760, false, RewardGoal.Experience, 1)?.Experience(2200) == 656124, "quest XP multiplier");
+        check(quest.Select(80, 2760, false, RewardGoal.Minimum, 2)?.FixedTarget == 2200, "second of two tiers");
+        var cosmic = new RewardTable("Cosmic", 50, 60, 85, default).Select(100, 26300, true, RewardGoal.Mission, 1)!;
+        check(cosmic is { Low: 13150, Mid: 15780, High: 22350, FixedTarget: 26300 }, "Cosmic floor and score tail");
+        check(cosmic.ForRemainingScore(300).FixedTarget == 15780, "reach gold via middle tier");
+        check(cosmic.ForRemainingScore(301).FixedTarget == 22350, "middle insufficient");
+        check(cosmic.ForRemainingScore(900).FixedTarget == 23670, "earn extra score above breakpoint");
+        check(cosmic.ForRemainingScore(1200).FixedTarget == 26300, "need multiple items");
+        var input = new SimulationInput(new(1, "Test", new(100, 39, 100, 138, 26300, 60, 316, false, true),
+            770, 100, true, 5000, 5000, 0), 26300, 0, 15, [], null, false, false, 0, 0, 0, 0, 0, 2, 1, false, cosmic);
+        var trial = new Trial(TrialOutcome.Success, 15780, 1, 0, 0, 0, 0, 0);
+        var counted = new TrialTotals().Add(trial, input).Merge(new TrialTotals().Add(trial with { Outcome = TrialOutcome.Stalled }, input));
+        check(counted is { Done: 2, Eligible: 1, Middle: 1, Top: 0 }, "exclude stalled hand-ins");
     }
 }

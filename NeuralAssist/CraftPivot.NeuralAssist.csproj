@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Version>0.20.63</Version>
+    <RootNamespace>CraftPivot</RootNamespace>
+    <Authors>Solterax</Authors>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+    <InternalsVisibleTo Include="CraftPivot" />
+    <InternalsVisibleTo Include="Checks" />
+    <InternalsVisibleTo Include="Batch" />
+    <InternalsVisibleTo Include="Expansion" />
+    <ProjectReference Include="../Solver/CraftPivot.Solver.csproj" />
+    <EmbeddedResource Include="ExpertModel/expert.net" LogicalName="CraftPivot.expert.net" />
+    <EmbeddedResource Include="ExpertModel/LICENSE.txt" LogicalName="CraftPivot.SirenCraft.LICENSE.txt" />
+    <None Include="ExpertModel/LICENSE.txt" Pack="true" PackagePath="licenses/" />
+    <None Include="ExpertModel/NOTICE.md" Pack="true" PackagePath="licenses/" />
+  </ItemGroup>
+</Project>

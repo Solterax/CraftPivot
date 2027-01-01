@@ -2,6 +2,8 @@ using CraftPivot;
 using System.Diagnostics;
 using System.Text.Json;
 
+bool useAssist = args.Contains("--neural-assist");
+args = args.Where(a => a != "--neural-assist").ToArray();
 int count = args.Length > 0 ? int.Parse(args[0]) : 10000;
 int seed = args.Length > 1 ? int.Parse(args[1]) : 91400000;
 int limit = args.Length > 2 ? int.Parse(args[2]) : Math.Clamp(Environment.ProcessorCount / 2, 1, 6);
@@ -17,7 +19,12 @@ if (rows.Length == 0 || rows.DistinctBy(x => x.Id).Count() != rows.Length ||
 // The build identifier also changes for unpublished solver modifications.
 var build = typeof(Simulation).Module.ModuleVersionId;
 var version = args.Length > 3 ? args[3] : "local";
-var settings = JsonSerializer.Serialize(new { build, count, seed, version, rows });
+var settings = JsonSerializer.Serialize(new
+{
+    build, solver = typeof(CraftSolver).Module.ModuleVersionId,
+    assist = useAssist ? typeof(NeuralAssist).Module.ModuleVersionId : Guid.Empty,
+    count, seed, version, rows
+});
 if (File.Exists("checkpoint.json") && !File.Exists("inputs.json"))
     throw new InvalidDataException("Missing checkpoint inputs.");
 if (File.Exists("inputs.json") && File.ReadAllText("inputs.json") != settings)
@@ -66,7 +73,7 @@ Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(order, true),
         if (old.Totals.Done > offset) continue;
         if (old.Totals.Done != offset) throw new InvalidDataException("Non-contiguous checkpoint");
         var input = new SimulationInput(recipe, Target(x), x.Minimum, x.Flags, x.Rates, null, false,
-            specialist, specialist ? 5 : 0, x.Miracles, x.Steady, 0, 0, Math.Min(250, count - offset), seed + offset, true);
+            specialist, specialist ? 5 : 0, x.Miracles, x.Steady, 0, 0, Math.Min(250, count - offset), seed + offset, true, UseNeuralAssist: useAssist);
         int free = old.Free;
         TrialTotals part = new();
         var timer = Stopwatch.StartNew();

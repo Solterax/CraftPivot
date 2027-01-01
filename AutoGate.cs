@@ -19,8 +19,42 @@ sealed class AutoGate
     private bool syncing, warned;
     private long deadline, notBefore, sentAt;
 
+    private Move unavailable;
+    private long unavailableSince;
+    internal ulong Excluded { get; private set; }
+
+    internal void ResetAvailability()
+    {
+        unavailable = Move.None;
+        Excluded = 0;
+    }
+
+    // Only continuous Auto may substitute a move. An accepted request remains
+    // under Confirm's control, even if the client now reports it unavailable.
+    internal bool Reject(Move move, long now, string reason, bool explicitFailure = false)
+    {
+        if (!Running || Waiting) return false;
+        Pause(reason);
+        if (!Continuous) return false;
+        if (unavailable != move)
+        {
+            unavailable = move;
+            unavailableSince = now;
+        }
+        if (!explicitFailure && now - unavailableSince < 1500) return false;
+        ulong bit = 1UL << (int)move;
+        if ((Excluded & bit) != 0) return false;
+        Excluded |= bit;
+        unavailable = Move.None;
+        // A failed send can coincide with a delayed client state update.
+        if (explicitFailure) notBefore = Math.Max(notBefore, now + 1500);
+        Trace?.Invoke($"{reason}. Replanning step {step} without {Solver.Name(move)}.", false, CraftLevel.Warning);
+        return true;
+    }
+
     public void Start(int current, long now, bool single = false)
     {
+        ResetAvailability();
         notBefore = now;
         Trace?.Invoke($"{(single ? "Manual step" : "Auto")} started at step {current}", false, CraftLevel.Information);
         Running = true;
@@ -66,6 +100,7 @@ sealed class AutoGate
 
     public void Sent(Move action, long now, State before = default, int delay = 0, Move waste = Move.None)
     {
+        ResetAvailability();
         notBefore = now + (Single ? 0 : delay);
         stock = before.Special.Stock;
         previousEffect = Effect(action, before, waste);

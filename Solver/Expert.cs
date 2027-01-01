@@ -103,7 +103,7 @@ static class Expert
 
     // Use base progress and quality to judge the remaining work across jobs.
     // None hands the current decision back to the full planner.
-    private static Move DemandingSetup(RecipeStats r, State s, int minimum, double[] odds, int waits)
+    private static Move DemandingSetup(RecipeStats r, State s, int minimum, double[] odds, int waits, bool allowWaiting)
     {
         // On long unaided crafts, allow more time to find discounted repairs.
         // Robust forces Sturdy, so keep the setup policy but never wait for Pliant on that step.
@@ -128,7 +128,7 @@ static class Expert
         // On a long duty-assisted craft, take a little more time to find a
         // repair discount. Recheck the CP reserve after each actual Observe.
         bool assisted = r.Durability >= 60 && s.DutyUsed && odds[(int)Pliant] >= .14;
-        bool seekPliant = waits < (longCraft ? 13 : qualityHeavy ? 15 : assisted ? 10 : 4) && odds[(int)Pliant] >= .10 && s.Cp > (assisted ? 125 : 155);
+        bool seekPliant = allowWaiting && waits < (longCraft ? 13 : qualityHeavy ? 15 : assisted ? 10 : 4) && odds[(int)Pliant] >= .10 && s.Cp > (assisted ? 125 : 155);
 
         // Set up three reliable Rapids with Veneration. If progress is close,
         // preserve the remaining Steady Hand steps for touches instead.
@@ -184,6 +184,12 @@ static class Expert
             if (s.Manip == 1 && r.Manip && room >= 15) return Manipulation;
         }
 
+        // On short bars without Pliant a touch also spends a share of the next repair.
+        // Bank a full Tricks refund while progress and stack building still compete for CP.
+        if (tight && c == Good && !boosted && !s.Free && s.IQ <= 6 && progress &&
+            s.Cp <= r.MaxCp - 20 && minimum - s.Q > 45 * r.BaseQ &&
+            (minimum - s.Q) * 10 / r.BaseQ + left * 5 / r.BaseP >
+                s.Cp + 2 * s.D + 8 * s.Manip + (s.CanFree ? 32 : 0)) return Tricks;
         if (c is Good or Excellent)
             return canTouch && ((shortBar || qualityHeavy ? boosted || s.IQ <= 6 : boosted && s.IQ >= 8) || c == Excellent || s.Cp > r.MaxCp - 20) ? Precise : Tricks;
 
@@ -279,19 +285,119 @@ static class Expert
 
     internal static Plan? PlanStep(RecipeStats r, State s, int minimum, double[] odds, double[] rerollOdds,
         Move[]? previous, int waits, CancellationToken token = default, bool resin = false, double[][]? transitions = null,
-        double[][]? rerolls = null, int tuning = 0)
+        double[][]? rerolls = null, int tuning = 0, int actionsLeft = int.MaxValue, int conditionMask = 15)
     {
-        if (resin || !ExpertRisk.Collectable(r, minimum))
-            return PlanCore(r, s, minimum, odds, rerollOdds, previous, waits, token, resin, transitions, rerolls, tuning);
+        var plan = Decide(r, s, minimum, odds, rerollOdds, previous, waits, token, resin, transitions, rerolls, tuning, actionsLeft);
+        // On optional objectives, compare the cost of the next touch with a real
+        // legal progress route. Recompute after each action and condition change.
+        if (minimum == 0 && plan is { Moves.Length: > 0, Recheck: true } && s.Q > 0 &&
+            s.Cp <= 96 && s.D <= 20 && s.GS == 0 && s.Manip == 0 &&
+            plan.Moves[0] is Hasty or Daring or Observe or Tricks or Innovation &&
+            ExpertRisk.FinishCost(r, s).Move != None &&
+            Completion.Immediate(r, s, 0) is { } finish)
+        {
+            if (actionsLeft <= 1 || finish.End.Q >= r.Target) return finish;
+            var risk = new ExpertRisk(r.Target);
+            var move = plan.Moves[0];
+            if (risk.Apply(r, s, move, 1, out var miss, out var buff) && !buff &&
+                Completion.Immediate(r, miss, 0) == null &&
+                Solver.ProgressRoute(r, miss, 0, token) == null) return finish;
+        }
+        // Keep a short proven finish ahead of an unnecessary gamble.
+        if (plan is { Moves.Length: > 0 } && s.Steady == 0 &&
+            plan.Moves[0] is Hasty or Daring or Rapid && s.Q < r.Target &&
+            r.Target - s.Q <= 47 * r.BaseQ && r.Goal - s.P <= 8 * r.BaseP)
+            return SecureFinish(r, s, actionsLeft, conditionMask, token) ?? plan;
+        return plan;
+    }
+
+    private static Plan? SecureFinish(RecipeStats r, State start, int left, int mask, CancellationToken token)
+    {
+        Span<Move> route = stackalloc Move[4];
+        for (int length = 1; length <= Math.Min(left, 4); length++)
+            if (Find(start, route[..length], out var end)) return new(route[..length].ToArray(), end);
+        return null;
+
+        bool Find(State s, Span<Move> path, out State end)
+        {
+            token.ThrowIfCancellationRequested();
+            end = default;
+            ReadOnlySpan<Move> finish = [Basic, Careful, Groundwork, PrudentSynth, Intensive, Delicate];
+            ReadOnlySpan<Move> setup = [Strides, Blessing, Prudent, Precise, Prep, Advanced, Finesse,
+                Touch, Standard, Refined, Innovation, Perfection, Tricks, Observe];
+            foreach (var m in path.Length == 1 ? finish : setup)
+            {
+                // Avoid relying on the disputed standalone Standard discount.
+                if (m == Advanced && s.Combo == Standard || m == Standard && s.Combo != Touch ||
+                    m == Strides && s.GS > 0 || m == Innovation && s.Inn > 0) continue;
+                if (!Solver.Advance(r, s, Solver.Skills[(int)m - 1], out var n, true)) continue;
+                path[0] = m;
+                if (path.Length == 1)
+                {
+                    if (n.P < r.Goal || n.Q < r.Target) continue;
+                    end = n;
+                    return true;
+                }
+                if (n.D <= 0 || n.P >= r.Goal) continue;
+                // Price unknown future touches at the lowest available multiplier.
+                if (n.Condition == Normal && (mask & 8) != 0) n.Condition = Poor;
+                if (Find(n, path[1..], out end)) return true;
+            }
+            return false;
+        }
+    }
+
+    private static Plan? Decide(RecipeStats r, State s, int minimum, double[] odds, double[] rerollOdds,
+        Move[]? previous, int waits, CancellationToken token, bool resin, double[][]? transitions,
+        double[][]? rerolls, int tuning, int actionsLeft)
+    {
+        // Compare a complete short route with the condition-driven strategy.
+        // On a tight clock spend the remaining turns on the mandatory floor first.
+        bool optional = !resin && ExpertRisk.Collectable(r, minimum);
+        bool timed = actionsLeft != int.MaxValue;
+        int work = EstimateActions(r, s);
+        bool tight = timed && actionsLeft <= work + 5;
+        Plan? direct = null;
+        if (tight || optional && (s.Step == 1 || previous is { Length: > 0 } || s.Q >= r.Target))
+        {
+            direct = Solver.Replay(r, s, previous);
+            if (direct == null || direct.End.Q < r.Target || tight && direct.Moves.Length > actionsLeft)
+                direct = Solver.Forecast(r, s, token) ?? direct;
+            if (direct != null && direct.Moves.Length <= actionsLeft &&
+                (direct.End.Q >= r.Target || optional && s.Miracles == 0 && s.Charges == 0 &&
+                 direct.End.Q >= minimum && r.Target - direct.End.Q <= r.BaseQ / 2 &&
+                 direct.Moves.Length <= work + 3))
+                return direct;
+            if (tight)
+            {
+                if (direct != null && direct.End.Q >= minimum && direct.Moves.Length <= actionsLeft)
+                    return direct;
+                var fast = Solver.ProgressRoute(r, s, minimum, token);
+                if (fast != null && (fast.Moves.Length <= actionsLeft || direct == null ||
+                    direct.End.Q < minimum || fast.Moves.Length < direct.Moves.Length)) return fast;
+            }
+        }
+        if (!optional)
+            return PlanCore(r, s, minimum, odds, rerollOdds, previous, waits, token, resin, transitions, rerolls, tuning, allowWaiting: !tight);
 
         // A capped quality bar is desirable, but never required to finish a collectable.
         // The live hotbar shows the same Advanced Touch discount after Standard and Observe.
         if (s.Combo == Standard && waits > 0) s.Combo = Observe;
-        var plan = PlanCore(r, s, r.Target, odds, rerollOdds, previous, waits, token, false, transitions, rerolls, tuning, optional: true);
+        var plan = PlanCore(r, s, r.Target, odds, rerollOdds, previous, waits, token, false, transitions, rerolls, tuning, optional: true, allowWaiting: !tight);
         plan = CollectableFinish(r, s, plan, waits, token, transitions, rerolls, tuning);
+        if (direct != null && (plan == null || plan.End.P >= r.Goal &&
+            (direct.End.Q > plan.End.Q || direct.End.Q == plan.End.Q && direct.Moves.Length < plan.Moves.Length)))
+            return direct;
+        // When an optional gamble could strand the craft, prefer a route that pays
+        // for synthesis after either outcome. Never spend the last durability on a miss.
         if (plan is { Moves.Length: > 0 } && KeepsFinish(r, s, plan.Moves[0], token)) return plan;
         return Completion.Ensure(r, s, Solver.Forecast(r, s, token), minimum, token);
     }
+
+    // Estimate touches, synthesis actions and setup from the remaining work.
+    internal static int EstimateActions(RecipeStats r, State s) =>
+        (int)Math.Ceiling(Math.Max(0, r.Goal - s.P) / (2.8 * r.BaseP) +
+            Math.Max(0, r.Target - s.Q) / (3.4 * r.BaseQ)) + (s.IQ < 8 && s.Q < r.Target ? 5 : 1);
 
     private static bool KeepsFinish(RecipeStats r, State s, Move m, CancellationToken token)
     {
@@ -318,7 +424,7 @@ static class Expert
 
     private static Plan? PlanCore(RecipeStats r, State s, int minimum, double[] odds, double[] rerollOdds,
         Move[]? previous, int waits, CancellationToken token, bool resin, double[][]? transitions,
-        double[][]? rerolls, int tuning, bool optional = false)
+        double[][]? rerolls, int tuning, bool optional = false, bool allowWaiting = true)
     {
         token.ThrowIfCancellationRequested();
         bool demanding = !resin && ExpertRisk.Demanding(r, minimum, s);
@@ -349,7 +455,7 @@ static class Expert
                 s.Cp + 2 * s.D + 8 * s.Manip + (s.CanFree || s.Free ? 32 : 0) > gap * 11 / r.BaseQ - 35 &&
                 Solver.Forecast(r, s, token) is { } early && early.End.Q >= minimum) return early;
             var pick = optional ? SteadySetup(r, s, odds) : None;
-            if (pick == None) pick = DemandingSetup(r, s, minimum, odds, waits);
+            if (pick == None) pick = DemandingSetup(r, s, minimum, odds, waits, allowWaiting);
             if (optional)
             {
                 pick = MiracleSetup(r, s, pick);
@@ -393,6 +499,15 @@ static class Expert
                     pick = FullMend;
             }
             if (pick == None) pick = DemandingRecovery(r, s, minimum);
+            // Recover a full refund when a Good would otherwise spend the last synthesis CP.
+            // Keep Excellent, active quality buffs and the final touch window intact.
+            if (pick == Precise && s.Condition == Good && s.GS == 0 && s.Inn == 0 &&
+                !s.Free && s.Cp <= r.MaxCp - 20 && minimum - s.Q > 25 * r.BaseQ)
+            {
+                var reserve = ExpertRisk.FinishCost(r, s);
+                int repair = s.D <= 15 && s.Manip == 0 ? 88 : 0;
+                if (reserve.Move != None && s.Cp < reserve.Cp + repair + 18) pick = Tricks;
+            }
             if (pick != None && new ExpertRisk(minimum).Apply(r, s, pick, 0, out var next, out var appraisal) &&
                 Completion.Allowed(r, next, minimum))
                 return appraisal

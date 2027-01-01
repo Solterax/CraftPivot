@@ -49,11 +49,21 @@ internal static class SimulationEngineChecks
         {
             var paid = state with { Special = new(5, true, true, true) };
             var a = Solver.Forecast(r, paid, default);
-            check(engine.Searches.TryGet((r, state, false, false), out var cached) &&
+            var keyState = state with { Step = 2 };
+            var shifted = paid with { Step = 23, Miracles = 2, MiracleActive = true, DutyUsed = true };
+            var reused = Solver.Forecast(r, shifted, default);
+            check(engine.Searches.Counts() is { Misses: 1, Hits: 1 } && reused != null &&
+                reused.End.Step == shifted.Step + reused.Moves.Length &&
+                Solver.Replay(r, shifted, reused.Moves)?.End == reused.End,
+                "same beam on later steps preserves timer, duty and specialist metadata");
+            check(!engine.Searches.TryGet((r, state with { Step = 1 }, false, false, false), out _),
+                "opener cannot reuse a later beam");
+            check(engine.Searches.TryGet((r, keyState, false, false, false), out var cached) &&
                 a != null && cached != null && cached.End.Special == default && a.End.Special == paid.Special &&
                 a.Moves.SequenceEqual(cached.Moves), "share ordinary searches and restore specialist resources");
-            check(!engine.Searches.TryGet((r, state with { Heart = true }, false, false), out _) &&
-                !engine.Searches.TryGet((r, state, true, false), out _), "active effects and search modes stay separate");
+            check(!engine.Searches.TryGet((r, keyState with { Heart = true }, false, false, false), out _) &&
+                !engine.Searches.TryGet((r, keyState, false, false, true), out _) &&
+                !engine.Searches.TryGet((r, keyState, true, false, false), out _), "active effects and search modes stay separate");
         }
         finally { SimulationBatch.Active = null; }
         var recipe = new MacroInput(555, "Test", r, 1, 100, false, 5000, 5000, 0);

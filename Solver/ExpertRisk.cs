@@ -297,8 +297,11 @@ readonly struct ExpertRisk(int minimum)
         r.Goal <= 6 * r.BaseP && required >= 80 * r.BaseQ && r.Durability >= 60;
 
     internal static bool Collectable(RecipeStats r, int required) =>
-        required == 0 && r.Level >= 98 && r.BaseP > 0 && r.BaseQ > 0 &&
-        r.Target >= 77 * r.BaseQ && r.Goal >= 23 * r.BaseP;
+        required == 0 && r.Target > 0 && Demanding(r, r.Target) &&
+        // Shorter progress bars can use a direct rotation without speculative repair loops.
+        // Medium durability and moderate progress leave room for a direct finish.
+        (r.Goal >= 24 * r.BaseP || r.Target >= 80 * r.BaseQ || r.Durability <= 40 ||
+         (r.Durability >= 50 || r.MaxCp < 750) && (r.Goal >= 23 * r.BaseP || r.Target >= 77 * r.BaseQ));
 
     internal static int Objective(RecipeStats r, int required) => Collectable(r, required) ? r.Target : required;
 
@@ -316,8 +319,17 @@ readonly struct ExpertRisk(int minimum)
     internal static bool Eligible(RecipeStats r, State s, int required) =>
         Demanding(r, Objective(r, required), s) && s.Charges == 0 && s.Steady == 0 && s.Miracles == 0 && !s.MiracleActive && !s.Heart;
 
-    internal bool Allowed(RecipeStats r, State s, Move m)
+    internal bool Allowed(RecipeStats r, State s, Move m, bool evaluated = false)
     {
+        if (evaluated && s.Steady == 0)
+        {
+            if (m == FinalAppraisal) return s.Cp >= 1 && s.Appraisal == 0 && Solver.Unlocked(m, r.Level);
+            return Risk(m) && Apply(r, s, m, 0, out var success, out var needsBuff) && !needsBuff
+                && Completion.Allowed(r, success, minimum);
+        }
+        if (r.HqCap > 0 && minimum == 0 && m is Hasty or Daring)
+            return s.D > 10 && s.Steady == 0 && s.Q < r.Target && s.GS == 0 &&
+                Apply(r, s, m, 1, out var miss, out _) && miss.D > 0;
         // Timed setup actions are rechecked individually rather than rolled out.
         if (!Demanding(r, minimum, s) || s.Heart || s.Steady > 0 || s.Q >= minimum) return false;
         if (m == FinalAppraisal)
@@ -392,7 +404,7 @@ readonly struct ExpertRisk(int minimum)
 
         // The rollout pool depends on the incumbent move, not its later suffix.
         // Reapply the cached choice against this attempt's actual fallback plan.
-        var memo = SimulationBatch.Active?.ExpertPicks;
+        var memo = SolverCache.Current?.ExpertPicks;
         var key = (r, s, minimum, waits, original, tuning, odds, rerolls);
         if (memo == null || !memo.Claim(key, token, out var choice))
         {
@@ -451,8 +463,8 @@ readonly struct ExpertRisk(int minimum)
         Span<double> rolls = stackalloc double[123];
         Span<Transition> openings = stackalloc Transition[2 * (Solver.Skills.Length + 1)];
         openings.Clear();
-        var normal = SimulationBatch.Active?.Table(odds);
-        var extra = SimulationBatch.Active?.Table(rerolls);
+        var normal = SolverCache.Current?.Table(odds);
+        var extra = SolverCache.Current?.Table(rerolls);
         for (int j = 0; j < samples; j++)
         {
             token.ThrowIfCancellationRequested();

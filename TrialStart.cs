@@ -106,6 +106,7 @@ public sealed unsafe partial class Plugin
         values[0] = new() { Type = AtkValueType.Int, Int = 0 };
         values[1] = new() { Type = AtkValueType.Int, Int = settings.Quality };
         values[2] = new() { Type = AtkValueType.Bool, Byte = (byte)(settings.AlwaysNormal ? 1 : 0) };
+        diagnostics.BatchEvent(now, $"Request trial synthesis | Food ready {fed} | Medicine ready {medicated}");
         p.Sent(PrepAction.Start, now);
         dialog->FireCallback(3, values, true);
     }

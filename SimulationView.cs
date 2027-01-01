@@ -71,7 +71,8 @@ public sealed unsafe partial class Plugin
             target > 0 && config.PreferRaphael && macro?.Input == input ? macro : null,
             config.ExperimentalExpertSearch, specialist, stock,
             available.Miracles, available.Steady,
-            config.TimingMode, config.IntervalMs, count, Random.Shared.Next(int.MaxValue - Simulation.MaxCount), config.EndCraftIfStalled);
+            config.TimingMode, config.IntervalMs, count, Random.Shared.Next(int.MaxValue - Simulation.MaxCount), config.EndCraftIfStalled,
+            RewardsFor(input.Id, r with { Target = target }, r.Target, input.Expert, minimum), config.UseNeuralAssist);
     }
 
     private void StartSimulation(int? count = null, bool fresh = false)
@@ -201,7 +202,14 @@ public sealed unsafe partial class Plugin
         Pair("Successful crafts", Rate(result.Success), Ink, Good);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Reached the required progress and mandatory quality.");
         Pair("Unsuccessful crafts", $"{result.Done - result.Success:N0}", Ink, result.Success == n ? Muted : Bad);
-        if (input.Target > 0) Pair($"Target quality   {input.Target:N0}", Rate(result.Target), Ink, Gold);
+        int goal = input.Rewards is { FixedTarget: > 0 } fixedGoal ? fixedGoal.FixedTarget : input.Target;
+        if (input.Rewards is { } tiers)
+        {
+            if (tiers.Low > 0) Pair($"Collectability   {tiers.Low / 10:N0}+", Rate(result.Eligible), Ink, Muted);
+            if (tiers.Mid > tiers.Low) Pair($"Collectability   {tiers.Mid / 10:N0}+", Rate(result.Middle), Ink, Gold);
+            Pair($"Collectability   {tiers.High / 10:N0}+", Rate(result.Top), Ink, Good);
+        }
+        else if (goal > 0) Pair($"Target quality   {goal:N0}", Rate(result.Target), Ink, Gold);
         if (input.Target > 0 && input.Recipe.Stats.Target > 0)
         {
             Pair($"Max quality   {input.Recipe.Stats.Target:N0}", Rate(result.Max), Ink, Good);
@@ -220,7 +228,8 @@ public sealed unsafe partial class Plugin
                 if (input.Miracles + input.Charges > 0)
                     Pair("Material Miracle / Steady Hand uses", $"{result.Miracles} / {result.Steady}", Ink, Muted);
                 Pair("Finished below minimum", result.BelowMinimum.ToString("N0"), Ink, result.BelowMinimum > 0 ? Bad : Muted);
-                Pair("Stalled / blocked / step limit", $"{result.Done - result.Success - result.BelowMinimum - result.Blocked - result.Limited} / {result.Blocked} / {result.Limited}", Ink, Muted);
+                if (result.Broken > 0) Pair("Broken", result.Broken.ToString("N0"), Ink, Bad);
+                Pair("Stalled / blocked / step limit", $"{result.Done - result.Success - result.BelowMinimum - result.Blocked - result.Limited - result.Broken} / {result.Blocked} / {result.Limited}", Ink, Muted);
                 if (input.Target > 0 && input.Recipe.Expert) Pair("Expert search", input.Expanded ? "Expanded" : "Default", Ink, Muted);
                 Pair("Raphael rotation", input.Rotation != null ? "Checked" : "None", Ink, Muted);
                 ImGui.TextWrapped("Each attempt starts with the same resources. Averages include unfinished crafts. Results are estimates and do not count toward your activity history.");
@@ -229,8 +238,8 @@ public sealed unsafe partial class Plugin
         }
         if (Button("Copy results"))
             ImGui.SetClipboardText($"Craft Pivot {VersionText} | {input.Recipe.Name} | {status} | {n:N0} trials\n" +
-                $"Success {Rate(result.Success)} | Target {input.Target} reached {Rate(result.Target)} | Max quality {Rate(result.Max)}\n" +
-                $"Finished below minimum {result.BelowMinimum} | End craft if stalled {input.EndCraftIfStalled}\n" +
+                $"Success {Rate(result.Success)} | Target {goal} reached {Rate(result.Target)} | Max quality {Rate(result.Max)}\n" +
+                $"Finished below minimum {result.BelowMinimum} | Broken {result.Broken} | End craft if stalled {input.EndCraftIfStalled}\n" +
                 $"Mean quality {result.Quality/n:N1} | Steps {result.Steps/n:N2} | Delineations {result.Items} ({result.Items/n:N3} per trial)\n" +
                 $"Craftsmanship {input.Recipe.Craftsmanship} | Control {input.Recipe.Control} | CP {input.Recipe.Stats.MaxCp} | Starting quality {input.Recipe.Initial} | Seed {input.Seed}");
     }

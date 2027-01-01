@@ -15,6 +15,11 @@ internal static class QualityPolicy
             recipe.Number == 0 || recipe.MaxAdjustableJobLevel.RowId != 0 || cosmic;
     }
 
+    internal static int HqCap(Recipe recipe, bool cosmic, int maximum) =>
+        !cosmic && !recipe.IsExpert && recipe.CanHq && recipe.RequiredQuality == 0 &&
+        recipe.CollectableMetadataKey == 0 && !recipe.ItemResult.Value.IsCollectable &&
+        !recipe.ItemResult.Value.AlwaysCollectable ? maximum : 0;
+
     internal static int Target(Recipe recipe, bool cosmic, int maximum, int percent, bool forceProgress) =>
         forceProgress || !Matters(recipe, cosmic) ? 0 :
             Math.Max((int)recipe.RequiredQuality, (int)((long)maximum * percent / 100));
