@@ -20,7 +20,7 @@ static class PreparationChecks
             float top = BatchCount.CenteredTop(center, height);
             check(Math.Abs(top + height / 2 - center) <= .5f && top == MathF.Round(top),
                 "Cosmic quantity row shares Start button center to nearest pixel");
-            var row = BatchCount.CosmicRow(30, 30 + 459 * scale, scale);
+            var row = BatchCount.QuantityOnlyRow(30, 30 + 459 * scale, scale);
             check(row is { } r && Math.Abs(r.X + r.Width + 5 * scale - (30 + 459 * scale)) < .01f &&
                 r.Width == 110 * scale, "Cosmic quantity row stays left of Start Crafting at game scale");
             check(BatchCount.Fits(31 * scale, 35, 92 * scale, 206 * scale, scale), "buttons fit at game scale");
@@ -29,6 +29,14 @@ static class PreparationChecks
         foreach (float global in new[] { 1f, 1.5f, 2f, 3f })
         {
             float zoom = percent / 100f, rendered = zoom * global;
+            float start = 80 + 206 * rendered;
+            var quantities = BatchCount.QuantityOnlyRow(80 + 66 * rendered, start, rendered);
+            check(quantities is { } q && q.X >= 80 + 66 * rendered &&
+                Math.Abs(q.X + q.Width + 5 * rendered - start) < .01f,
+                "locked Quick Synthesis leaves quantities between Trial and Start");
+            var quickOnly = BatchCount.QuickOnlyRow(80, 80 + 92 * rendered, start, rendered);
+            check(quickOnly is { } quick && Math.Abs(quick.X + quick.Width - start) < .01f,
+                "locked Trial leaves room for Quick Synthesis and quantities");
             float trialX = 44, quickX = MathF.Round(trialX + 61 * rendered);
             float startX = MathF.Round(trialX + 175 * rendered);
             float measured = BatchCount.RowScale(startX - trialX, 175, 1, zoom);
@@ -39,7 +47,12 @@ static class PreparationChecks
         check(BatchCount.RowScale(305, 175, 1, 1) is > 1.74f and < 1.75f &&
             BatchCount.Fits(44, 35, 150, 349, BatchCount.RowScale(305, 175, 1, 1)), "large log screenshot");
         check(BatchCount.RowScale(0, 0, 0, 1.25f) == 1.25f, "fallback for missing transform");
-        check(BatchCount.CosmicRow(30, 40, 1) == null && BatchCount.CosmicRow(30, 489, 0) == null,
+        check(BatchCount.QuantityOnlyRow(0, 206, 1) == (91f, 110f),
+            "new crafter with both optional buttons hidden");
+        check(BatchCount.QuickOnlyRow(0, 20, 206, 1) == null &&
+            BatchCount.QuickOnlyRow(100, 110, 206, 1) == null,
+            "avoid clipping a visible Quick Synthesis button");
+        check(BatchCount.QuantityOnlyRow(30, 40, 1) == null && BatchCount.QuantityOnlyRow(30, 489, 0) == null,
             "skip a Cosmic row until the start button has valid coordinates");
         check(!BatchCount.Fits(31, 35, 92, 130, 1) && !BatchCount.Fits(0, 0, 0, 0, 0), "invalid layout falls back");
         var extraction = new ExtractionPass();

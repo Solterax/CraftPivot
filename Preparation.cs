@@ -41,7 +41,14 @@ internal static class BatchCount
 
     internal static float CenteredTop(float center, float height) => MathF.Round(center - height * .5f);
 
-    internal static (float X, float Width)? CosmicRow(float logX, float startX, float scale)
+    internal static (float X, float Width)? QuickOnlyRow(float logX, float quickX, float startX, float scale)
+    {
+        float x = Math.Max(logX, startX - 140 * scale);
+        float width = startX - x;
+        return scale > 0 && width >= 126 * scale && quickX >= x && quickX < startX ? (x, width) : null;
+    }
+
+    internal static (float X, float Width)? QuantityOnlyRow(float logX, float startX, float scale)
     {
         float width = 110 * scale;
         float x = startX - 5 * scale - width;

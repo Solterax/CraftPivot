@@ -45,7 +45,7 @@ public sealed unsafe partial class Plugin
             var node = &button->OwnerNode->AtkResNode;
             if (!node->IsVisible() || node->Height == 0) return;
             float zoom = BatchCount.RowScale(0, 0, node->Transform.M11, addon->GetScale());
-            var row = BatchCount.CosmicRow(addon->X, node->ScreenX, zoom);
+            var row = BatchCount.QuantityOnlyRow(addon->X, node->ScreenX, zoom);
             if (row is not { } bounds) return;
             DrawLogControls(recipe, addon, null, node, zoom, bounds.X, bounds.Width);
             return;
@@ -54,16 +54,36 @@ public sealed unsafe partial class Plugin
         var trial = log->TrialSynthesisButton;
         var quick = log->QuickSynthesisButton;
         var start = log->SynthesizeButton;
-        if (trial == null || quick == null || start == null || quick == trial || quick == start ||
-            trial->OwnerNode == null || quick->OwnerNode == null || start->OwnerNode == null ||
-            !HasStartEvent(addon, quick, null)) return;
-        var left = &trial->OwnerNode->AtkResNode;
-        var middle = &quick->OwnerNode->AtkResNode;
+        if (start == null || start->OwnerNode == null) return;
         var right = &start->OwnerNode->AtkResNode;
+        if (!right->IsVisible() || right->Height == 0) return;
+        AtkResNode* left = trial == null || trial == start || trial->OwnerNode == null
+            ? null : &trial->OwnerNode->AtkResNode;
+        AtkResNode* middle = quick == null || quick == start || quick->OwnerNode == null
+            ? null : &quick->OwnerNode->AtkResNode;
+        bool showTrial = left != null && left->IsVisible();
+        bool showQuick = middle != null && middle->IsVisible();
+        // The game can hide either optional button before the crafter unlocks it.
+        // Anchor quantities to Start alone, leaving any visible Trial button untouched.
+        if (!showQuick || !showTrial)
+        {
+            float zoom = BatchCount.RowScale(0, 0, right->Transform.M11, addon->GetScale());
+            float boundary = showTrial ? Math.Max(addon->X, left->ScreenX + left->Width * zoom) : addon->X;
+            if (!showQuick)
+            {
+                if (BatchCount.QuantityOnlyRow(boundary, right->ScreenX, zoom) is { } bounds)
+                    DrawLogControls(recipe, addon, null, right, zoom, bounds.X, bounds.Width);
+                return;
+            }
+            if (quick != trial && HasStartEvent(addon, quick, null) &&
+                BatchCount.QuickOnlyRow(boundary, middle->ScreenX, right->ScreenX, zoom) is { } row)
+                DrawLogControls(recipe, addon, quick, middle, zoom, row.X, row.Width);
+            return;
+        }
+        if (quick == trial || !HasStartEvent(addon, quick, null)) return;
         float localGap = left->ParentNode == right->ParentNode ? right->X - left->X : 0;
         float scale = BatchCount.RowScale(right->ScreenX - left->ScreenX, localGap,
             middle->Transform.M11, addon->GetScale());
-        if (!left->IsVisible() || !middle->IsVisible() || !right->IsVisible()) return;
         if (!BatchCount.Fits(left->ScreenX, left->Width, middle->ScreenX, right->ScreenX, scale))
         {
             long now = Environment.TickCount64;
